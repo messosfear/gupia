@@ -1,2 +1,118 @@
-# gupia
-android java ide to build apk right on your device
+# Gupia
+
+Gupia is an Android IDE that runs on the device. It opens Gradle or Eclipse
+Android projects, edits Java and XML with syntax highlighting and completion,
+and builds a signed, installable APK without a desktop.
+
+The build pipeline is deliberately small and transparent:
+
+```
+Gradle / Eclipse project
+        |
+        v
+   aapt  ->  resources.ap_ + R.java
+        |
+        v
+   ECJ   ->  .class files
+        |
+        v
+   dx    ->  classes.dex
+        |
+        v
+ packager -> unsigned.apk
+        |
+        v
+ zipalign -> aligned.apk
+        |
+        v
+ v1 JAR signature + v2 APK Signature Scheme -> signed.apk
+```
+
+## What is included
+
+- **Project support**
+  - Gradle projects with `settings.gradle`, `app/build.gradle`, `namespace`,
+    `applicationId`, `minSdk`, `targetSdk`, `versionCode` and `versionName`.
+  - Eclipse ADT projects with `AndroidManifest.xml`, `.classpath`,
+    `project.properties` and `src/` + `res/`.
+  - Local JARs, local AARs and Maven coordinates. The resolver follows POM
+    parents and transitive dependencies and caches artifacts on disk.
+- **On-device toolchain**
+  - `aapt` native binary for resource compilation, `R.java` generation and
+    asset packaging.
+  - Eclipse ECJ for Java compilation.
+  - Android `dx` for dexing.
+  - `zipalign` for 4-byte alignment.
+  - A small v1 JAR signer and a from-scratch APK Signature Scheme v2 signer.
+- **Editor**
+  - Java, XML, Gradle, properties and plain-text syntax highlighting.
+  - Line numbers, find/replace, go-to-line, undo/redo and tabs.
+  - Java completion backed by project indexing, `android.jar` class names and
+    reflection over framework members.
+- **Build and install**
+  - Build console with per-step progress.
+  - Debug keystore generated on first use, or import a PKCS#12 keystore in
+    Settings.
+  - Share or install the finished APK through a `FileProvider`.
+
+## Build the IDE
+
+Requirements:
+
+- JDK 17
+- Android SDK with platform 35 and build-tools 35.0.0
+- `ANDROID_HOME` or `ANDROID_SDK_ROOT` pointing at the SDK
+
+```bash
+export ANDROID_HOME=/path/to/android-sdk
+./gradlew :app:assembleDebug
+```
+
+The APK is written to `app/build/outputs/apk/debug/app-debug.apk`.
+
+Run the host unit tests with:
+
+```bash
+./gradlew :app:testDebugUnitTest
+```
+
+## Use the IDE
+
+1. Install and open Gupia.
+2. Grant all-files access when the storage banner asks for it. This lets Gupia
+   read and write projects in `Documents/GupiaProjects`.
+3. Create a project or import a folder. Both Gradle and Eclipse layouts are
+   detected automatically.
+4. Edit files in the file tree, then press **Build**.
+5. The first build extracts `android.jar`, ECJ, dx and the native tools from the
+   APK into app-private storage. Later builds reuse them.
+6. When the build finishes, use **Install** or **Share**.
+
+## Toolchain details
+
+- The bundled `android.jar` is Android 35. A different SDK can be selected in
+  Settings; Gupia looks for `platforms/android-<api>/android.jar`.
+- ECJ and dx run in-process through `DexClassLoader` from `classes.dex` archives
+  stored in `assets/tools/`.
+- `aapt` and `zipalign` are packaged as `jniLibs/*/libaapt.so` and
+  `libzipalign.so`, then executed from `nativeLibraryDir`. Their shared-library
+  dependencies are packaged next to them and found through
+  `LD_LIBRARY_PATH`.
+- The v2 signer implements the APK Signing Block, chunked SHA-256 content
+  digests, the signer block, and the RSA PKCS#1 v1.5 SHA-256 signature record.
+- v1 signing is included for devices below API 24. The generated projects use
+  `minSdk 24`, where the v2 signature is sufficient.
+
+## Limitations
+
+- The Java compiler runs at source level 7. The bundled ECJ and dx do not
+  support Java 8 language features.
+- Kotlin is detected but not compiled. Use Java projects for on-device builds.
+- The manifest merger is intentionally small. It handles permissions,
+  activities, services, receivers, providers and similar declarations from AAR
+  manifests, but it is not a complete Gradle manifest merger.
+- Gradle itself is not executed. Gupia reads the Gradle model and builds with
+  its own aapt/ECJ/dx pipeline.
+- AAPT2, AndroidX resource shrinking, R8 and Play App Signing are not included.
+- The bundled tools keep their upstream licenses: aapt, dx and zipalign are
+  Apache 2.0; Eclipse ECJ is EPL-2.0; `android.jar` comes from the Android SDK.

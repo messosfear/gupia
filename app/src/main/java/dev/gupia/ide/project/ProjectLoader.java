@@ -1,0 +1,393 @@
+package dev.gupia.ide.project;
+
+import org.w3c.dom.Document;
+import org.w3c.dom.Element;
+import org.w3c.dom.Node;
+import org.w3c.dom.NodeList;
+
+import java.io.File;
+import java.io.IOException;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+import javax.xml.parsers.DocumentBuilderFactory;
+
+import dev.gupia.ide.util.FileUtils;
+
+public final class ProjectLoader {
+
+    private static final Pattern PACKAGE = Pattern.compile(
+            "<manifest[^>]*\\spackage\\s*=\\s*\"([^\"]+)\"");
+    private static final Pattern MIN_SDK = Pattern.compile(
+            "android:minSdkVersion\\s*=\\s*\"(\\d+)\"");
+    private static final Pattern TARGET_SDK = Pattern.compile(
+            "android:targetSdkVersion\\s*=\\s*\"(\\d+)\"");
+    private static final Pattern VERSION_CODE = Pattern.compile(
+            "android:versionCode\\s*=\\s*\"(\\d+)\"");
+    private static final Pattern VERSION_NAME = Pattern.compile(
+            "android:versionName\\s*=\\s*\"([^\"]+)\"");
+
+    private ProjectLoader() {
+    }
+
+    public static ProjectType detect(File root) {
+        if (root == null || !root.isDirectory()) {
+            return ProjectType.GRADLE;
+        }
+        if (new File(root, "build.gradle").isFile()
+                || new File(root, "build.gradle.kts").isFile()
+                || new File(root, "settings.gradle").isFile()
+                || new File(root, "settings.gradle.kts").isFile()) {
+            return ProjectType.GRADLE;
+        }
+        if (new File(root, ".classpath").isFile()
+                || new File(root, "project.properties").isFile()
+                || new File(root, "default.properties").isFile()) {
+            return ProjectType.ECLIPSE;
+        }
+        return ProjectType.GRADLE;
+    }
+
+    public static Project load(File root) throws IOException {
+        if (root == null || !root.isDirectory()) {
+            throw new IOException("Not a project folder: " + root);
+        }
+        Project project;
+        if (detect(root) == ProjectType.ECLIPSE) {
+            project = loadEclipse(root);
+        } else {
+            project = loadGradle(root);
+        }
+        parseManifest(project);
+        addLooseLibraries(project);
+        if (project.name == null || project.name.isEmpty()) {
+            project.name = root.getName();
+        }
+        if (project.packageName == null || project.packageName.isEmpty()) {
+            project.packageName = "com.example.app";
+        }
+        if (project.namespace == null || project.namespace.isEmpty()) {
+            project.namespace = project.packageName;
+        }
+        if (project.applicationId == null || project.applicationId.isEmpty()) {
+            project.applicationId = project.packageName;
+        }
+        return project;
+    }
+
+    private static Project loadGradle(File root) throws IOException {
+        Project project = new Project();
+        project.root = root;
+        project.type = ProjectType.GRADLE;
+        project.name = root.getName();
+
+        File module = findGradleModule(root);
+        File buildFile = new File(module, "build.gradle");
+        if (!buildFile.isFile()) {
+            buildFile = new File(module, "build.gradle.kts");
+        }
+        String buildText = buildFile.isFile() ? FileUtils.readText(buildFile) : "";
+
+        project.compileSdk = intValue(buildText, "compileSdk(?:Version)?\\s*=?\\s*(\\d+)", 35);
+        project.minSdk = intValue(buildText, "minSdk(?:Version)?\\s*=?\\s*(\\d+)", 24);
+        project.targetSdk = intValue(buildText, "targetSdk(?:Version)?\\s*=?\\s*(\\d+)",
+                project.compileSdk);
+        project.versionCode = intValue(buildText, "versionCode\\s*=?\\s*(\\d+)", 1);
+        project.versionName = stringValue(buildText,
+                "versionName\\s*=?\\s*[\"']([^\"']+)[\"']", "1.0");
+        project.namespace = stringValue(buildText,
+                "namespace\\s*=?\\s*[\"']([^\"']+)[\"']", null);
+        project.applicationId = stringValue(buildText,
+                "applicationId\\s*=?\\s*[\"']([^\"']+)[\"']", null);
+        project.packageName = project.applicationId;
+        project.javaLevel = parseJavaLevel(buildText);
+        project.hasKotlin = buildText.contains("kotlin") || new File(module, "src/main/kotlin").isDirectory();
+
+        File manifest = new File(module, "src/main/AndroidManifest.xml");
+        if (!manifest.isFile()) {
+            manifest = findFile(module, "AndroidManifest.xml", 3);
+        }
+        project.manifest = manifest;
+
+        addIfDir(project.sourceDirs, new File(module, "src/main/java"));
+        addIfDir(project.resDirs, new File(module, "src/main/res"));
+        addIfDir(project.assetDirs, new File(module, "src/main/assets"));
+        addIfDir(project.jniLibDirs, new File(module, "src/main/jniLibs"));
+        addIfDir(project.sourceDirs, new File(module, "src/main/kotlin"));
+
+        // A small amount of flavor support: pick up other src/<variant>/java folders.
+        File src = new File(module, "src");
+        File[] variants = src.listFiles();
+        if (variants != null) {
+            for (File variant : variants) {
+                if (!variant.isDirectory() || variant.getName().equals("main")
+                        || variant.getName().equals("test")
+                        || variant.getName().equals("androidTest")) {
+                    continue;
+                }
+                addIfDir(project.sourceDirs, new File(variant, "java"));
+                addIfDir(project.resDirs, new File(variant, "res"));
+            }
+        }
+
+        parseDependencies(buildText, project.dependencies);
+        project.javaLevel = Math.max(project.javaLevel, 7);
+        return project;
+    }
+
+    private static File findGradleModule(File root) {
+        if (new File(root, "src/main/AndroidManifest.xml").isFile()) {
+            return root;
+        }
+        List<File> candidates = new ArrayList<>();
+        File settings = new File(root, "settings.gradle");
+        if (!settings.isFile()) {
+            settings = new File(root, "settings.gradle.kts");
+        }
+        if (settings.isFile()) {
+            try {
+                String text = FileUtils.readText(settings);
+                Matcher matcher = Pattern.compile("include\\s*\\(?\\s*[\"']([^\"']+)[\"']")
+                        .matcher(text);
+                while (matcher.find()) {
+                    String name = matcher.group(1).replace(':', File.separatorChar);
+                    File dir = new File(root, name);
+                    if (dir.isDirectory()) {
+                        candidates.add(dir);
+                    }
+                }
+            } catch (IOException ignored) {
+            }
+        }
+        if (candidates.isEmpty()) {
+            File[] children = root.listFiles();
+            if (children != null) {
+                for (File child : children) {
+                    if (child.isDirectory() && !child.getName().startsWith(".")) {
+                        candidates.add(child);
+                    }
+                }
+            }
+        }
+        for (File candidate : candidates) {
+            File build = new File(candidate, "build.gradle");
+            if (!build.isFile()) {
+                build = new File(candidate, "build.gradle.kts");
+            }
+            if (build.isFile()) {
+                try {
+                    String text = FileUtils.readText(build);
+                    if (text.contains("com.android.application")) {
+                        return candidate;
+                    }
+                } catch (IOException ignored) {
+                }
+            }
+        }
+        for (File candidate : candidates) {
+            if (new File(candidate, "src/main/AndroidManifest.xml").isFile()) {
+                return candidate;
+            }
+        }
+        return root;
+    }
+
+    private static Project loadEclipse(File root) throws IOException {
+        Project project = new Project();
+        project.root = root;
+        project.type = ProjectType.ECLIPSE;
+        project.name = root.getName();
+        project.manifest = new File(root, "AndroidManifest.xml");
+
+        File classpath = new File(root, ".classpath");
+        if (classpath.isFile()) {
+            parseClasspath(classpath, project);
+        }
+        addIfDir(project.sourceDirs, new File(root, "src"));
+        addIfDir(project.resDirs, new File(root, "res"));
+        addIfDir(project.assetDirs, new File(root, "assets"));
+        addIfDir(project.jniLibDirs, new File(root, "jniLibs"));
+        addIfDir(project.jniLibDirs, new File(root, "libs"));
+
+        File properties = new File(root, "project.properties");
+        if (!properties.isFile()) {
+            properties = new File(root, "default.properties");
+        }
+        if (properties.isFile()) {
+            String text = FileUtils.readText(properties);
+            Matcher target = Pattern.compile("target\\s*=\\s*android-(\\d+)").matcher(text);
+            if (target.find()) {
+                project.compileSdk = Integer.parseInt(target.group(1));
+                project.targetSdk = project.compileSdk;
+            }
+        }
+        project.javaLevel = 7;
+        return project;
+    }
+
+    private static void parseClasspath(File classpath, Project project) {
+        try {
+            DocumentBuilderFactory factory = DocumentBuilderFactory.newInstance();
+            factory.setNamespaceAware(false);
+            Document document = factory.newDocumentBuilder().parse(classpath);
+            NodeList entries = document.getElementsByTagName("classpathentry");
+            for (int i = 0; i < entries.getLength(); i++) {
+                Node node = entries.item(i);
+                if (!(node instanceof Element)) {
+                    continue;
+                }
+                Element element = (Element) node;
+                String kind = element.getAttribute("kind");
+                String path = element.getAttribute("path");
+                if (path.isEmpty() || path.startsWith("/")) {
+                    continue;
+                }
+                File file = new File(project.root, path);
+                if ("src".equals(kind)) {
+                    if (!path.equals("gen") && !path.equals("bin")) {
+                        addIfDir(project.sourceDirs, file);
+                    }
+                } else if ("lib".equals(kind)) {
+                    if (file.getName().endsWith(".aar")) {
+                        project.localAars.add(file);
+                    } else if (file.getName().endsWith(".jar")) {
+                        project.libJars.add(file);
+                    }
+                }
+            }
+        } catch (Exception ignored) {
+        }
+    }
+
+    private static void parseManifest(Project project) throws IOException {
+        if (project.manifest == null || !project.manifest.isFile()) {
+            return;
+        }
+        String text = FileUtils.readText(project.manifest);
+        Matcher packageMatcher = PACKAGE.matcher(text);
+        if (packageMatcher.find() && (project.packageName == null || project.packageName.isEmpty())) {
+            project.packageName = packageMatcher.group(1);
+        }
+        Matcher min = MIN_SDK.matcher(text);
+        if (min.find()) {
+            project.minSdk = Integer.parseInt(min.group(1));
+        }
+        Matcher target = TARGET_SDK.matcher(text);
+        if (target.find()) {
+            project.targetSdk = Integer.parseInt(target.group(1));
+        }
+        Matcher code = VERSION_CODE.matcher(text);
+        if (code.find()) {
+            project.versionCode = Integer.parseInt(code.group(1));
+        }
+        Matcher version = VERSION_NAME.matcher(text);
+        if (version.find()) {
+            project.versionName = version.group(1);
+        }
+        if (project.packageName == null || project.packageName.isEmpty()) {
+            project.packageName = "com.example.app";
+        }
+        if (project.namespace == null || project.namespace.isEmpty()) {
+            project.namespace = project.packageName;
+        }
+        if (project.applicationId == null || project.applicationId.isEmpty()) {
+            project.applicationId = project.packageName;
+        }
+    }
+
+    private static void addLooseLibraries(Project project) {
+        File libs = new File(project.root, "libs");
+        File[] files = libs.listFiles();
+        if (files == null) {
+            return;
+        }
+        for (File file : files) {
+            if (file.isFile() && file.getName().endsWith(".jar")) {
+                if (!project.libJars.contains(file)) {
+                    project.libJars.add(file);
+                }
+            } else if (file.isFile() && file.getName().endsWith(".aar")) {
+                if (!project.localAars.contains(file)) {
+                    project.localAars.add(file);
+                }
+            }
+        }
+    }
+
+    private static void parseDependencies(String text, List<Dependency> out) {
+        Pattern pattern = Pattern.compile(
+                "(?:implementation|api|compile|runtimeOnly)\\s*\\(?\\s*[\"']"
+                        + "([A-Za-z0-9_.\\-]+):([A-Za-z0-9_.\\-]+):([^\"']+)[\"']");
+        Matcher matcher = pattern.matcher(text);
+        while (matcher.find()) {
+            String version = matcher.group(3).trim();
+            if (version.isEmpty() || version.contains("$")) {
+                continue;
+            }
+            Dependency dependency = new Dependency(matcher.group(1), matcher.group(2), version);
+            if (!out.contains(dependency)) {
+                out.add(dependency);
+            }
+        }
+    }
+
+    private static int parseJavaLevel(String text) {
+        Matcher matcher = Pattern.compile(
+                "sourceCompatibility\\s*=?\\s*(?:JavaVersion\\.)?VERSION_1_(\\d+)").matcher(text);
+        if (matcher.find()) {
+            return Integer.parseInt(matcher.group(1));
+        }
+        return 7;
+    }
+
+    private static int intValue(String text, String regex, int fallback) {
+        Matcher matcher = Pattern.compile(regex).matcher(text);
+        if (matcher.find()) {
+            try {
+                return Integer.parseInt(matcher.group(1));
+            } catch (NumberFormatException ignored) {
+            }
+        }
+        return fallback;
+    }
+
+    private static String stringValue(String text, String regex, String fallback) {
+        Matcher matcher = Pattern.compile(regex).matcher(text);
+        return matcher.find() ? matcher.group(1) : fallback;
+    }
+
+    private static void addIfDir(List<File> list, File dir) {
+        if (dir.isDirectory() && !list.contains(dir)) {
+            list.add(dir);
+        }
+    }
+
+    private static File findFile(File root, String name, int depth) {
+        if (depth < 0 || root == null) {
+            return null;
+        }
+        File direct = new File(root, name);
+        if (direct.isFile()) {
+            return direct;
+        }
+        File[] children = root.listFiles();
+        if (children != null) {
+            for (File child : children) {
+                if (child.isDirectory() && !child.getName().startsWith(".")) {
+                    File found = findFile(child, name, depth - 1);
+                    if (found != null) {
+                        return found;
+                    }
+                }
+            }
+        }
+        return null;
+    }
+
+    public static String safePackage(String pkg) {
+        return pkg.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9_.]", "");
+    }
+}

@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="gupia_bg">#0F1419</color>
+    <color name="gupia_surface">#171D24</color>
+    <color name="gupia_surface_high">#1F2833</color>
+    <color name="gupia_accent">#4DD0A7</color>
+    <color name="gupia_accent_dark">#1E6E58</color>
+    <color name="gupia_amber">#F2B84B</color>
+    <color name="gupia_text">#E6EDF3</color>
+    <color name="gupia_text_dim">#8B98A5</color>
+    <color name="gupia_red">#F07178</color>
+    <color name="gupia_blue">#82AAFF</color>
+    <color name="gupia_purple">#C792EA</color>
+    <color name="gupia_gutter">#0B0F13</color>
+    <color name="gupia_line_highlight">#1A2430</color>
+    <color name="gupia_selection">#2D4F67</color>
+    <color name="gupia_console_bg">#0B0F13</color>
+    <color name="gupia_success">#7FD88F</color>
+    <color name="gupia_warning">#F2B84B</color>
+    <color name="gupia_error">#F07178</color>
+</resources>
