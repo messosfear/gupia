@@ -64,16 +64,23 @@ jobs:
 
 
             python3 "$GITHUB_WORKSPACE/scripts/emulator_tap_text.py" "New project"
-            sleep 1
+            sleep 2
             adb exec-out screencap -p > "$GITHUB_WORKSPACE/screenshots/02-new-project-dialog.png"
             python3 "$GITHUB_WORKSPACE/scripts/emulator_tap_text.py" "Create"
             sleep 6
             adb exec-out screencap -p > "$GITHUB_WORKSPACE/screenshots/03-editor.png"
 
+            # Tap a source line and type a marker to check cursor/text alignment.
+            adb shell input tap 420 500
+            sleep 1
+            adb shell input text "X"
+            sleep 2
+            adb exec-out screencap -p > "$GITHUB_WORKSPACE/screenshots/04-typing.png"
+
             # Long-press a word in the generated source to show the edit action mode.
             adb shell input swipe 300 650 300 650 1200 || true
             sleep 2
-            adb exec-out screencap -p > "$GITHUB_WORKSPACE/screenshots/04-long-press.png"
+            adb exec-out screencap -p > "$GITHUB_WORKSPACE/screenshots/05-long-press.png"
 
             adb shell dumpsys window | grep -E 'mCurrentFocus|mFocusedApp' || true
 
