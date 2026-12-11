@@ -72,6 +72,7 @@ public final class ManifestMerger {
                 continue;
             }
             Element libraryRoot = library.getDocumentElement();
+            String libraryPackage = libraryRoot.getAttribute("package");
             NodeList children = libraryRoot.getChildNodes();
             for (int i = 0; i < children.getLength(); i++) {
                 Node node = children.item(i);
@@ -89,7 +90,9 @@ public final class ManifestMerger {
                             continue;
                         }
                     }
-                    appRoot.appendChild(app.importNode(element, true));
+                    Node imported = app.importNode(element, true);
+                    resolveRelativeNames((Element) imported, libraryPackage);
+                    appRoot.appendChild(imported);
                 } else if (tag.equals("application") && appElement != null) {
                     NodeList appChildrenNodes = element.getChildNodes();
                     for (int j = 0; j < appChildrenNodes.getLength(); j++) {
@@ -100,7 +103,9 @@ public final class ManifestMerger {
                         Element childElement = (Element) child;
                         String key = tagAndName(childElement);
                         if (appChildren.add(key)) {
-                            appElement.appendChild(app.importNode(childElement, true));
+                            Node imported = app.importNode(childElement, true);
+                            resolveRelativeNames((Element) imported, libraryPackage);
+                            appElement.appendChild(imported);
                         }
                     }
                 }
@@ -144,5 +149,45 @@ public final class ManifestMerger {
 
     private static String tagAndName(Element element) {
         return element.getTagName() + "|" + androidName(element);
+    }
+
+    private static void resolveRelativeNames(Element element, String packageName) {
+        if (packageName == null || packageName.isEmpty()) {
+            return;
+        }
+        String tag = element.getTagName();
+        if (tag.equals("activity") || tag.equals("service") || tag.equals("receiver")
+                || tag.equals("provider") || tag.equals("activity-alias")
+                || tag.equals("instrumentation")) {
+            String name = element.getAttributeNS(ANDROID_NS, "name");
+            if (!name.isEmpty() && !name.startsWith("@")) {
+                element.setAttributeNS(ANDROID_NS, "android:name",
+                        qualify(name, packageName));
+            }
+        }
+        if (tag.equals("activity-alias")) {
+            String target = element.getAttributeNS(ANDROID_NS, "targetActivity");
+            if (!target.isEmpty() && !target.startsWith("@")) {
+                element.setAttributeNS(ANDROID_NS, "android:targetActivity",
+                        qualify(target, packageName));
+            }
+        }
+        NodeList children = element.getChildNodes();
+        for (int i = 0; i < children.getLength(); i++) {
+            Node child = children.item(i);
+            if (child instanceof Element) {
+                resolveRelativeNames((Element) child, packageName);
+            }
+        }
+    }
+
+    private static String qualify(String name, String packageName) {
+        if (name.startsWith(".")) {
+            return packageName + name;
+        }
+        if (!name.contains(".")) {
+            return packageName + "." + name;
+        }
+        return name;
     }
 }

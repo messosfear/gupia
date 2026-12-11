@@ -35,6 +35,8 @@ public final class Project {
     public final List<File> dependencyAssetDirs = new ArrayList<>();
     public final List<File> dependencyJniDirs = new ArrayList<>();
     public final List<File> dependencyJars = new ArrayList<>();
+    public final List<Project> libraryProjects = new ArrayList<>();
+    public final List<File> libraryManifests = new ArrayList<>();
     public final Set<String> extraRPackages = new LinkedHashSet<>();
     public final List<Dependency> dependencies = new ArrayList<>();
 

@@ -22,10 +22,13 @@ Gradle / Eclipse project
  packager -> unsigned.apk
         |
         v
+ v1 JAR signature -> signed-v1.apk
+        |
+        v
  zipalign -> aligned.apk
         |
         v
- v1 JAR signature + v2 APK Signature Scheme -> signed.apk
+ v2 APK Signature Scheme -> signed.apk
 ```
 
 ## What is included
@@ -35,6 +38,9 @@ Gradle / Eclipse project
     `applicationId`, `minSdk`, `targetSdk`, `versionCode` and `versionName`.
   - Eclipse ADT projects with `AndroidManifest.xml`, `.classpath`,
     `project.properties` and `src/` + `res/`.
+  - ADT library projects through `android.library.reference.N=/path/to/project`.
+    Library sources, resources, assets, JNI libraries, JARs, AARs and manifest
+    components are merged into the application project.
   - Local JARs, local AARs and Maven coordinates. The resolver follows POM
     parents and transitive dependencies and caches artifacts on disk.
 - **On-device toolchain**
@@ -45,8 +51,13 @@ Gradle / Eclipse project
   - `zipalign` for 4-byte alignment.
   - A small v1 JAR signer and a from-scratch APK Signature Scheme v2 signer.
 - **Editor**
+  - Custom `View` backed by a gap buffer, not `EditText`. Only visible lines are
+    converted to strings, and undo stores edit operations rather than full-file
+    snapshots, so large files stay usable.
   - Java, XML, Gradle, properties and plain-text syntax highlighting.
   - Line numbers, find/replace, go-to-line, undo/redo and tabs.
+  - Hardware-key bindings: `Ctrl+S` save, `Ctrl+Z` undo, `Ctrl+Shift+Z`/`Ctrl+Y`
+    redo, `Ctrl+A` select all, `Ctrl+C`/`Ctrl+X`/`Ctrl+V` clipboard.
   - Java completion backed by project indexing, `android.jar` class names and
     reflection over framework members.
 - **Build and install**
@@ -86,7 +97,10 @@ Run the host unit tests with:
 4. Edit files in the file tree, then press **Build**.
 5. The first build extracts `android.jar`, ECJ, dx and the native tools from the
    APK into app-private storage. Later builds reuse them.
-6. When the build finishes, use **Install** or **Share**.
+6. To use an ADT library project, open the application project and choose
+   **Add library project** from the overflow menu. Gupia appends
+   `android.library.reference.N=/path/to/library` to `project.properties`.
+7. When the build finishes, use **Install** or **Share**.
 
 ## Toolchain details
 
@@ -110,7 +124,7 @@ Run the host unit tests with:
 - Kotlin is detected but not compiled. Use Java projects for on-device builds.
 - The manifest merger is intentionally small. It handles permissions,
   activities, services, receivers, providers and similar declarations from AAR
-  manifests, but it is not a complete Gradle manifest merger.
+  and ADT library manifests, but it is not a complete Gradle manifest merger.
 - Gradle itself is not executed. Gupia reads the Gradle model and builds with
   its own aapt/ECJ/dx pipeline.
 - AAPT2, AndroidX resource shrinking, R8 and Play App Signing are not included.

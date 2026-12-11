@@ -53,7 +53,7 @@ public final class DependencyResolver {
         if (!depsDir.exists() && !depsDir.mkdirs()) {
             throw new IOException("Cannot create " + depsDir);
         }
-        List<File> manifests = new ArrayList<>();
+        List<File> manifests = new ArrayList<>(project.libraryManifests);
         int localIndex = 0;
         for (File aar : project.localAars) {
             if (!aar.isFile()) {

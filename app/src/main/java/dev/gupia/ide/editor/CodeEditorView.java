@@ -1,5 +1,7 @@
 package dev.gupia.ide.editor;
 
+import android.content.ClipData;
+import android.content.ClipboardManager;
 import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.Paint;
@@ -7,31 +9,31 @@ import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Handler;
 import android.os.Looper;
-import android.text.Editable;
-import android.text.Spannable;
-import android.text.TextWatcher;
-import android.text.style.BackgroundColorSpan;
-import android.text.style.ForegroundColorSpan;
-import android.text.style.StyleSpan;
+import android.text.InputType;
 import android.util.AttributeSet;
+import android.util.TypedValue;
+import android.view.GestureDetector;
 import android.view.Gravity;
 import android.view.KeyEvent;
 import android.view.LayoutInflater;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.inputmethod.BaseInputConnection;
 import android.view.inputmethod.EditorInfo;
+import android.view.inputmethod.InputConnection;
+import android.view.inputmethod.InputMethodManager;
 import android.widget.BaseAdapter;
 import android.widget.ListView;
 import android.widget.PopupWindow;
+import android.widget.Scroller;
 import android.widget.TextView;
 
-import androidx.appcompat.widget.AppCompatEditText;
 import androidx.core.content.ContextCompat;
 
 import java.io.File;
 import java.io.IOException;
 import java.util.ArrayDeque;
-import java.util.ArrayList;
 import java.util.Deque;
 import java.util.List;
 import java.util.Locale;
@@ -39,13 +41,13 @@ import java.util.Locale;
 import dev.gupia.ide.R;
 import dev.gupia.ide.lang.JavaCompletion;
 import dev.gupia.ide.lang.JavaLanguageServer;
-import dev.gupia.ide.util.FileUtils;
 
 /**
- * A plain EditText with the pieces an IDE editor needs: a line-number gutter,
- * syntax colors, completion popup, find/replace and a small undo history.
+ * A custom text editor. Text is held in a gap buffer and only visible lines are
+ * converted to strings, so large files do not need a full Spannable or a
+ * full-text undo snapshot for every keystroke.
  */
-public final class CodeEditorView extends AppCompatEditText {
+public final class CodeEditorView extends View {
 
     public interface Listener {
         void onModifiedChanged(boolean modified);
@@ -55,64 +57,97 @@ public final class CodeEditorView extends AppCompatEditText {
         void onSaveRequested();
     }
 
+    private static final int UNDO_LIMIT_CHARS = 2 * 1024 * 1024;
+    private static final int UNDO_LIMIT_EDITS = 200;
+    private static final int HIGHLIGHT_LINE_LIMIT = 5000;
+    private static final int COMPLETION_WINDOW = 120000;
+
     private final Handler handler = new Handler(Looper.getMainLooper());
+    private final Paint textPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint gutterPaint = new Paint();
     private final Paint dividerPaint = new Paint();
-    private final Paint numberPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint gutterTextPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint linePaint = new Paint();
+    private final Paint selectionPaint = new Paint();
+    private final Paint findPaint = new Paint();
+    private final Paint cursorPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final SyntaxHighlighter.Colors colors = new SyntaxHighlighter.Colors();
-    private final Deque<EditState> undoStack = new ArrayDeque<>();
-    private final Deque<EditState> redoStack = new ArrayDeque<>();
+    private final Deque<Edit> undoStack = new ArrayDeque<>();
+    private final Deque<Edit> redoStack = new ArrayDeque<>();
+    private final Scroller scroller;
+    private final GestureDetector gestureDetector;
 
+    private TextBuffer buffer = TextBuffer.empty();
     private File file;
     private SyntaxHighlighter.Language language = SyntaxHighlighter.Language.TEXT;
     private JavaLanguageServer languageServer;
     private Listener listener;
     private boolean modified;
-    private boolean suppress;
     private boolean showLineNumbers = true;
     private int fontSizeSp = 14;
-    private EditState pendingUndo;
+    private int lineHeight;
+    private int charWidth;
+    private int[] lineStarts = new int[64];
+    private int lineCount = 1;
+    private int maxLineChars;
+    private int offsetX;
+    private int offsetY;
+    private int selectionAnchor;
+    private int cursor;
+    private boolean selecting;
+    private String findQuery = "";
+    private int undoChars;
+
+    private int composingStart = -1;
+    private int composingEnd = -1;
+    private int composingBaseStart;
+    private int composingBaseEnd;
+    private String composingBaseRemoved = "";
+
+    private boolean cursorVisible = true;
     private PopupWindow completionPopup;
     private ListView completionList;
     private int completionStart;
 
-    private final Runnable highlightRunnable = this::highlightNow;
     private final Runnable completionRunnable = this::showCompletions;
+    private final Runnable blinkRunnable = new Runnable() {
+        @Override
+        public void run() {
+            cursorVisible = !cursorVisible;
+            invalidate();
+            handler.postDelayed(this, 520);
+        }
+    };
 
     public CodeEditorView(Context context) {
-        super(context);
-        init();
+        this(context, null);
     }
 
     public CodeEditorView(Context context, AttributeSet attrs) {
         super(context, attrs);
+        scroller = new Scroller(context);
+        gestureDetector = new GestureDetector(context, new GestureListener());
         init();
     }
 
     private void init() {
-        setTypeface(Typeface.MONOSPACE);
-        setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, fontSizeSp);
-        setTextColor(color(R.color.gupia_text));
-        setHintTextColor(color(R.color.gupia_text_dim));
+        setFocusable(true);
+        setFocusableInTouchMode(true);
+        setClickable(true);
+        setLongClickable(true);
         setBackgroundColor(color(R.color.gupia_bg));
-        setGravity(Gravity.TOP | Gravity.START);
-        setInputType(android.text.InputType.TYPE_CLASS_TEXT
-                | android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE
-                | android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
-        setImeOptions(EditorInfo.IME_FLAG_NO_EXTRACT_UI | EditorInfo.IME_ACTION_NONE);
-        setHorizontallyScrolling(true);
-        setVerticalScrollBarEnabled(true);
-        setHorizontalScrollBarEnabled(true);
-        setTextIsSelectable(true);
-        setIncludeFontPadding(false);
+        setPadding(0, dp(8), dp(8), dp(8));
 
+        textPaint.setTypeface(Typeface.MONOSPACE);
+        gutterTextPaint.setTypeface(Typeface.MONOSPACE);
+        gutterTextPaint.setTextAlign(Paint.Align.RIGHT);
         gutterPaint.setColor(color(R.color.gupia_gutter));
         dividerPaint.setColor(color(R.color.gupia_surface_high));
-        numberPaint.setColor(color(R.color.gupia_text_dim));
-        numberPaint.setTextSize(getTextSize());
-        numberPaint.setTypeface(Typeface.MONOSPACE);
+        gutterTextPaint.setColor(color(R.color.gupia_text_dim));
         linePaint.setColor(color(R.color.gupia_line_highlight));
+        selectionPaint.setColor(color(R.color.gupia_selection));
+        findPaint.setColor(color(R.color.gupia_selection));
+        cursorPaint.setColor(color(R.color.gupia_accent));
 
         colors.keyword = color(R.color.gupia_red);
         colors.string = color(R.color.gupia_amber);
@@ -124,50 +159,10 @@ public final class CodeEditorView extends AppCompatEditText {
         colors.attribute = color(R.color.gupia_amber);
         colors.key = color(R.color.gupia_blue);
         colors.plain = color(R.color.gupia_text);
+        textPaint.setColor(colors.plain);
 
-        updatePadding();
-        addTextChangedListener(new TextWatcher() {
-            @Override
-            public void beforeTextChanged(CharSequence s, int start, int count, int after) {
-                if (!suppress) {
-                    pendingUndo = new EditState(s.toString(), getSelectionStart(),
-                            getSelectionEnd());
-                }
-            }
-
-            @Override
-            public void onTextChanged(CharSequence s, int start, int before, int count) {
-            }
-
-            @Override
-            public void afterTextChanged(Editable s) {
-                if (suppress) {
-                    return;
-                }
-                if (pendingUndo != null) {
-                    undoStack.push(pendingUndo);
-                    while (undoStack.size() > 100) {
-                        undoStack.removeLast();
-                    }
-                    redoStack.clear();
-                    pendingUndo = null;
-                }
-                if (!modified) {
-                    modified = true;
-                    if (listener != null) {
-                        listener.onModifiedChanged(true);
-                    }
-                }
-                updatePadding();
-                handler.removeCallbacks(highlightRunnable);
-                handler.postDelayed(highlightRunnable, 120);
-                if (language == SyntaxHighlighter.Language.JAVA && languageServer != null) {
-                    handler.removeCallbacks(completionRunnable);
-                    handler.postDelayed(completionRunnable, 380);
-                }
-                invalidate();
-            }
-        });
+        updateTextMetrics();
+        rebuildMetrics();
     }
 
     private int color(int id) {
@@ -185,17 +180,20 @@ public final class CodeEditorView extends AppCompatEditText {
     public void setFile(File file) throws IOException {
         this.file = file;
         setLanguageFor(file);
-        suppress = true;
-        setText(FileUtils.readText(file));
-        suppress = false;
-        setSelection(0);
-        setModified(false);
+        buffer = TextBuffer.load(file);
+        selectionAnchor = 0;
+        cursor = 0;
+        offsetX = 0;
+        offsetY = 0;
+        composingStart = -1;
+        composingEnd = -1;
+        findQuery = "";
         clearUndo();
-        updatePadding();
-        highlightNow();
-        if (listener != null) {
-            listener.onCursorChanged(getCursorLine(), getCursorColumn());
-        }
+        setModified(false);
+        rebuildMetrics();
+        dismissCompletion();
+        notifyCursor();
+        invalidate();
     }
 
     public File file() {
@@ -210,7 +208,7 @@ public final class CodeEditorView extends AppCompatEditText {
         if (file == null) {
             return;
         }
-        FileUtils.writeText(file, getText().toString());
+        buffer.writeTo(file);
         setModified(false);
         if (languageServer != null) {
             languageServer.indexFile(file);
@@ -228,30 +226,243 @@ public final class CodeEditorView extends AppCompatEditText {
 
     public void setFontSize(int sp) {
         fontSizeSp = Math.max(9, Math.min(30, sp));
-        setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, fontSizeSp);
-        numberPaint.setTextSize(getTextSize());
-        updatePadding();
+        updateTextMetrics();
+        rebuildMetrics();
+        ensureCursorVisible();
         invalidate();
     }
 
     public void setShowLineNumbers(boolean value) {
         showLineNumbers = value;
-        updatePadding();
         invalidate();
     }
 
-    private void updatePadding() {
-        int gutter = showLineNumbers ? gutterWidth() : dp(6);
-        setPadding(gutter + dp(8), dp(8), dp(8), dp(8));
+    public String languageLabel() {
+        switch (language) {
+            case JAVA:
+                return "Java";
+            case XML:
+                return "XML";
+            case GRADLE:
+                return "Gradle";
+            case PROPERTIES:
+                return "Properties";
+            default:
+                return "Text";
+        }
     }
 
-    private int gutterWidth() {
-        int digits = Math.max(2, String.valueOf(Math.max(1, getLineCount())).length());
-        return dp(10) + digits * (int) numberPaint.measureText("9") + dp(8);
+    public int getCursorLine() {
+        return lineForOffset(cursor) + 1;
+    }
+
+    public int getCursorColumn() {
+        int line = lineForOffset(cursor);
+        return cursor - lineStart(line) + 1;
+    }
+
+    public int length() {
+        return buffer.length();
+    }
+
+    public int getSelectionStart() {
+        return Math.min(selectionAnchor, cursor);
+    }
+
+    public int getSelectionEnd() {
+        return Math.max(selectionAnchor, cursor);
+    }
+
+    public void setSelection(int offset) {
+        setSelection(offset, offset);
+    }
+
+    public void setSelection(int start, int end) {
+        int first = Math.max(0, Math.min(start, buffer.length()));
+        int second = Math.max(0, Math.min(end, buffer.length()));
+        selectionAnchor = first;
+        cursor = second;
+        ensureCursorVisible();
+        notifyCursor();
+        invalidate();
+    }
+
+    public void gotoLine(int lineNumber) {
+        int line = Math.max(0, Math.min(lineNumber - 1, lineCount - 1));
+        setSelection(lineStart(line));
+    }
+
+    public void requestCompletion() {
+        handler.removeCallbacks(completionRunnable);
+        showCompletions();
+    }
+
+    public void undo() {
+        if (undoStack.isEmpty()) {
+            return;
+        }
+        Edit edit = undoStack.pop();
+        undoChars -= edit.size();
+        applyEdit(edit, true);
+        redoStack.push(edit);
+        while (redoStack.size() > UNDO_LIMIT_EDITS) {
+            redoStack.removeLast();
+        }
+    }
+
+    public void redo() {
+        if (redoStack.isEmpty()) {
+            return;
+        }
+        Edit edit = redoStack.pop();
+        applyEdit(edit, false);
+        pushUndo(edit, false);
+    }
+
+    public boolean findNext(String query, boolean backwards) {
+        if (query == null || query.isEmpty() || buffer.length() == 0) {
+            return false;
+        }
+        int start = backwards ? Math.max(0, getSelectionStart() - 1) : getSelectionEnd();
+        int index = backwards ? buffer.lastIndexOf(query, start)
+                : buffer.indexOf(query, start);
+        if (index < 0) {
+            index = backwards ? buffer.lastIndexOf(query, buffer.length())
+                    : buffer.indexOf(query, 0);
+        }
+        if (index < 0) {
+            return false;
+        }
+        findQuery = query;
+        setSelection(index, index + query.length());
+        return true;
+    }
+
+    public int replaceCurrent(String query, String replacement) {
+        if (query == null || query.isEmpty()) {
+            return 0;
+        }
+        int start = getSelectionStart();
+        int end = getSelectionEnd();
+        if (!buffer.substring(start, end).equals(query) && !findNext(query, false)) {
+            return 0;
+        }
+        start = getSelectionStart();
+        end = getSelectionEnd();
+        replaceRange(start, end, replacement == null ? "" : replacement, true);
+        findQuery = query;
+        return 1;
+    }
+
+    public int replaceAll(String query, String replacement) {
+        if (query == null || query.isEmpty()) {
+            return 0;
+        }
+        String with = replacement == null ? "" : replacement;
+        int count = 0;
+        int index = 0;
+        while (true) {
+            index = buffer.indexOf(query, index);
+            if (index < 0) {
+                break;
+            }
+            replaceRange(index, index + query.length(), with, true);
+            index += with.length();
+            count++;
+        }
+        findQuery = query;
+        return count;
+    }
+
+    public void highlightFind(String query) {
+        findQuery = query == null ? "" : query;
+        invalidate();
+    }
+
+    private void applyEdit(Edit edit, boolean undo) {
+        if (undo) {
+            buffer.replace(edit.offset, edit.offset + edit.inserted.length(), edit.removed);
+            selectionAnchor = edit.selectionBeforeStart;
+            cursor = edit.selectionBeforeEnd;
+        } else {
+            buffer.replace(edit.offset, edit.offset + edit.removed.length(), edit.inserted);
+            selectionAnchor = edit.selectionAfterStart;
+            cursor = edit.selectionAfterEnd;
+        }
+        rebuildMetrics();
+        setModified(true);
+        ensureCursorVisible();
+        scheduleCompletion();
+        invalidate();
+        notifyCursor();
+    }
+
+    private void pushUndo(Edit edit) {
+        pushUndo(edit, true);
+    }
+
+    private void pushUndo(Edit edit, boolean clearRedo) {
+        undoStack.push(edit);
+        undoChars += edit.size();
+        while (undoStack.size() > UNDO_LIMIT_EDITS
+                || (undoChars > UNDO_LIMIT_CHARS && undoStack.size() > 1)) {
+            Edit removed = undoStack.removeLast();
+            undoChars -= removed.size();
+        }
+        if (clearRedo) {
+            redoStack.clear();
+        }
+    }
+
+    private void clearUndo() {
+        undoStack.clear();
+        redoStack.clear();
+        undoChars = 0;
+    }
+
+    private void replaceSelection(CharSequence text, boolean record) {
+        replaceRange(getSelectionStart(), getSelectionEnd(), text, record);
+    }
+
+    private void replaceRange(int start, int end, CharSequence text, boolean record) {
+        int first = Math.max(0, Math.min(start, buffer.length()));
+        int last = Math.max(first, Math.min(end, buffer.length()));
+        String inserted = text == null ? "" : text.toString();
+        boolean keepUndo = record && last - first <= UNDO_LIMIT_CHARS
+                && inserted.length() <= UNDO_LIMIT_CHARS;
+        String removed = keepUndo ? buffer.substring(first, last) : "";
+        int beforeStart = getSelectionStart();
+        int beforeEnd = getSelectionEnd();
+        buffer.replace(first, last, inserted);
+        selectionAnchor = first + inserted.length();
+        cursor = selectionAnchor;
+        rebuildMetrics();
+        if (keepUndo) {
+            pushUndo(new Edit(first, removed, inserted, beforeStart, beforeEnd,
+                    selectionAnchor, cursor));
+        }
+        setModified(true);
+        ensureCursorVisible();
+        scheduleCompletion();
+        invalidate();
+        notifyCursor();
+    }
+
+    private void scheduleCompletion() {
+        handler.removeCallbacks(completionRunnable);
+        if (language == SyntaxHighlighter.Language.JAVA && languageServer != null) {
+            handler.postDelayed(completionRunnable, 380);
+        }
+    }
+
+    private void notifyCursor() {
+        if (listener != null) {
+            listener.onCursorChanged(getCursorLine(), getCursorColumn());
+        }
     }
 
     private void setLanguageFor(File file) {
-        String ext = FileUtils.extension(file.getName());
+        String ext = file == null ? "" : extension(file.getName());
         switch (ext) {
             case "java":
                 language = SyntaxHighlighter.Language.JAVA;
@@ -271,147 +482,667 @@ public final class CodeEditorView extends AppCompatEditText {
         }
     }
 
-    public String languageLabel() {
-        switch (language) {
-            case JAVA:
-                return "Java";
-            case XML:
-                return "XML";
-            case GRADLE:
-                return "Gradle";
-            case PROPERTIES:
-                return "Properties";
-            default:
-                return "Text";
-        }
+    private static String extension(String name) {
+        int dot = name.lastIndexOf('.');
+        return dot < 0 ? "" : name.substring(dot + 1).toLowerCase(Locale.ROOT);
     }
 
-    private void highlightNow() {
-        Editable editable = getText();
-        if (editable == null || editable.length() > 350000) {
-            return;
+    private void updateTextMetrics() {
+        float px = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, fontSizeSp,
+                getResources().getDisplayMetrics());
+        textPaint.setTextSize(px);
+        gutterTextPaint.setTextSize(px);
+        Paint.FontMetricsInt metrics = textPaint.getFontMetricsInt();
+        lineHeight = Math.max(dp(12), metrics.descent - metrics.ascent + dp(2));
+        charWidth = Math.max(1, (int) Math.ceil(textPaint.measureText("M")));
+    }
+
+    private void rebuildMetrics() {
+        int needed = Math.max(64, lineCount + 1);
+        if (lineStarts.length < needed) {
+            lineStarts = new int[needed * 2];
         }
-        int start = getSelectionStart();
-        int end = getSelectionEnd();
-        suppress = true;
-        for (ForegroundColorSpan span : editable.getSpans(0, editable.length(),
-                ForegroundColorSpan.class)) {
-            editable.removeSpan(span);
+        lineStarts[0] = 0;
+        lineCount = 1;
+        maxLineChars = 0;
+        int currentStart = 0;
+        int length = buffer.length();
+        for (int i = 0; i < length; i++) {
+            if (buffer.charAt(i) == '\n') {
+                maxLineChars = Math.max(maxLineChars, i - currentStart);
+                if (lineCount == lineStarts.length) {
+                    int[] bigger = new int[lineStarts.length * 2];
+                    System.arraycopy(lineStarts, 0, bigger, 0, lineCount);
+                    lineStarts = bigger;
+                }
+                lineStarts[lineCount++] = i + 1;
+                currentStart = i + 1;
+            }
         }
-        for (StyleSpan span : editable.getSpans(0, editable.length(), StyleSpan.class)) {
-            editable.removeSpan(span);
+        maxLineChars = Math.max(maxLineChars, length - currentStart);
+        clampScroll();
+    }
+
+    private int lineStart(int line) {
+        int index = Math.max(0, Math.min(line, lineCount - 1));
+        return lineStarts[index];
+    }
+
+    private int lineEnd(int line) {
+        int index = Math.max(0, Math.min(line, lineCount - 1));
+        if (index + 1 < lineCount) {
+            return Math.max(lineStarts[index], lineStarts[index + 1] - 1);
         }
-        SyntaxHighlighter.highlight(editable.toString(), language, colors,
-                (spanStart, spanEnd, color, style) -> {
-                    if (spanStart >= spanEnd || spanEnd > editable.length()) {
-                        return;
-                    }
-                    editable.setSpan(new ForegroundColorSpan(color), spanStart, spanEnd,
-                            Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
-                    if (style != Typeface.NORMAL) {
-                        editable.setSpan(new StyleSpan(style), spanStart, spanEnd,
-                                Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
-                    }
-                });
-        if (start >= 0 && end <= editable.length()) {
-            setSelection(start, end);
+        return buffer.length();
+    }
+
+    private int lineForOffset(int offset) {
+        int value = Math.max(0, Math.min(offset, buffer.length()));
+        int low = 0;
+        int high = lineCount - 1;
+        while (low <= high) {
+            int mid = (low + high) >>> 1;
+            int start = lineStarts[mid];
+            int end = mid + 1 < lineCount ? lineStarts[mid + 1] - 1 : buffer.length();
+            if (value < start) {
+                high = mid - 1;
+            } else if (value > end) {
+                low = mid + 1;
+            } else {
+                return mid;
+            }
         }
-        suppress = false;
-        invalidate();
+        return Math.max(0, Math.min(low, lineCount - 1));
+    }
+
+    private int offsetForColumn(int line, int column) {
+        int start = lineStart(line);
+        int end = lineEnd(line);
+        return Math.max(start, Math.min(start + column, end));
+    }
+
+    private int offsetAt(float x, float y) {
+        int gutter = showLineNumbers ? gutterWidth() : 0;
+        int left = gutter + dp(8);
+        int line = (int) ((y + offsetY - getPaddingTop()) / Math.max(1, lineHeight));
+        line = Math.max(0, Math.min(line, lineCount - 1));
+        float contentX = x - left + offsetX;
+        int start = lineStart(line);
+        int end = lineEnd(line);
+        float advance = 0;
+        for (int i = start; i < end; i++) {
+            float width = buffer.charAt(i) == '\t' ? charWidth * 4f : charWidth;
+            if (contentX < advance + width / 2f) {
+                return i;
+            }
+            advance += width;
+        }
+        return end;
+    }
+
+    private float advance(int start, int end) {
+        float x = 0;
+        for (int i = start; i < end; i++) {
+            x += buffer.charAt(i) == '\t' ? charWidth * 4f : charWidth;
+        }
+        return x;
+    }
+
+    private int gutterWidth() {
+        if (!showLineNumbers) {
+            return 0;
+        }
+        int digits = Math.max(2, String.valueOf(Math.max(1, lineCount)).length());
+        return dp(10) + (int) gutterTextPaint.measureText("9") * digits + dp(8);
+    }
+
+    private int contentLeft() {
+        return gutterWidth() + dp(8);
     }
 
     @Override
     protected void onDraw(Canvas canvas) {
+        super.onDraw(canvas);
+        int width = getWidth();
+        int height = getHeight();
+        int left = contentLeft();
+        int top = getPaddingTop() - offsetY;
+        int first = Math.max(0, (offsetY - getPaddingTop()) / Math.max(1, lineHeight));
+        int last = Math.min(lineCount - 1, first + height / Math.max(1, lineHeight) + 2);
+
+        int selectionStart = getSelectionStart();
+        int selectionEnd = getSelectionEnd();
+        int cursorLine = lineForOffset(cursor);
+
+        if (cursorLine >= first && cursorLine <= last) {
+            int y = top + cursorLine * lineHeight;
+            canvas.drawRect(left, y, width, y + lineHeight, linePaint);
+        }
+
+        canvas.save();
+        canvas.clipRect(left, 0, width, height);
+        if (selectionStart < selectionEnd) {
+            drawRange(canvas, selectionStart, selectionEnd, selectionPaint, first, last);
+        }
+        if (findQuery != null && !findQuery.isEmpty()) {
+            drawFindMatches(canvas, first, last);
+        }
+        for (int line = first; line <= last; line++) {
+            int start = lineStart(line);
+            int end = lineEnd(line);
+            if (start >= end) {
+                continue;
+            }
+            String text = buffer.substring(start, end);
+            float x = left - offsetX;
+            float baseline = top + line * lineHeight - textPaint.getFontMetricsInt().ascent;
+            textPaint.setColor(colors.plain);
+            textPaint.setTypeface(Typeface.MONOSPACE);
+            canvas.drawText(text, x, baseline, textPaint);
+            if (language != SyntaxHighlighter.Language.TEXT
+                    && text.length() <= HIGHLIGHT_LINE_LIMIT) {
+                SyntaxHighlighter.highlight(text, language, colors,
+                        (spanStart, spanEnd, color, style) -> {
+                            if (spanStart >= spanEnd || spanEnd > text.length()) {
+                                return;
+                            }
+                            textPaint.setColor(color);
+                            textPaint.setTypeface(Typeface.create(Typeface.MONOSPACE, style));
+                            canvas.drawText(text, spanStart, spanEnd,
+                                    x + advance(start + spanStart, start + spanEnd), baseline,
+                                    textPaint);
+                        });
+            }
+        }
+        canvas.restore();
+
         if (showLineNumbers) {
             int gutter = gutterWidth();
-            canvas.drawRect(0, 0, gutter, getHeight(), gutterPaint);
-            canvas.drawRect(gutter - 1, 0, gutter, getHeight(), dividerPaint);
-            android.text.Layout layout = getLayout();
-            if (layout != null) {
-                int top = getExtendedPaddingTop();
-                int scrollY = getScrollY();
-                int first = Math.max(0, layout.getLineForVertical(
-                        Math.max(0, scrollY - top)));
-                int last = Math.min(layout.getLineCount() - 1,
-                        layout.getLineForVertical(scrollY + getHeight()));
-                int cursor = getSelectionStart();
-                if (cursor >= 0 && cursor <= length()) {
-                    int current = layout.getLineForOffset(cursor);
-                    int lineTop = top + layout.getLineTop(current) - scrollY;
-                    int lineBottom = top + layout.getLineBottom(current) - scrollY;
-                    canvas.drawRect(gutter, lineTop, getWidth(), lineBottom, linePaint);
-                }
-                for (int i = first; i <= last; i++) {
-                    int baseline = top + layout.getLineBaseline(i) - scrollY;
-                    String number = String.valueOf(i + 1);
-                    float x = gutter - dp(8) - numberPaint.measureText(number);
-                    canvas.drawText(number, x, baseline, numberPaint);
+            canvas.drawRect(0, 0, gutter, height, gutterPaint);
+            canvas.drawRect(gutter - 1, 0, gutter, height, dividerPaint);
+            for (int line = first; line <= last; line++) {
+                float baseline = top + line * lineHeight
+                        - gutterTextPaint.getFontMetricsInt().ascent;
+                canvas.drawText(String.valueOf(line + 1), gutter - dp(6), baseline,
+                        gutterTextPaint);
+            }
+        }
+
+        if (hasFocus() && cursorVisible) {
+            int line = lineForOffset(cursor);
+            if (line >= first && line <= last) {
+                float x = left - offsetX + advance(lineStart(line), cursor);
+                float y = top + line * lineHeight;
+                canvas.save();
+                canvas.clipRect(left, 0, width, height);
+                canvas.drawRect(x, y, x + dp(2), y + lineHeight, cursorPaint);
+                canvas.restore();
+            }
+        }
+    }
+
+    private void drawRange(Canvas canvas, int start, int end, Paint paint, int first, int last) {
+        int left = contentLeft();
+        int top = getPaddingTop() - offsetY;
+        for (int line = first; line <= last; line++) {
+            int lineStart = lineStart(line);
+            int lineEnd = lineEnd(line);
+            if (lineEnd < start || lineStart > end) {
+                continue;
+            }
+            int from = Math.max(lineStart, start);
+            int to = Math.min(lineEnd, end);
+            if (from >= to && !(end > lineEnd && lineStart <= end)) {
+                continue;
+            }
+            float x1 = left - offsetX + advance(lineStart, from);
+            float x2 = left - offsetX + advance(lineStart, to);
+            if (end > lineEnd) {
+                x2 = getWidth();
+            }
+            float y = top + line * lineHeight;
+            canvas.drawRect(x1, y, Math.max(x1 + 1, x2), y + lineHeight, paint);
+        }
+    }
+
+    private void drawFindMatches(Canvas canvas, int first, int last) {
+        int left = contentLeft();
+        int top = getPaddingTop() - offsetY;
+        for (int line = first; line <= last; line++) {
+            int start = lineStart(line);
+            int end = lineEnd(line);
+            String text = buffer.substring(start, end);
+            int index = 0;
+            while ((index = text.indexOf(findQuery, index)) >= 0) {
+                float x1 = left - offsetX + advance(start, start + index);
+                float x2 = left - offsetX + advance(start, start + index + findQuery.length());
+                float y = top + line * lineHeight;
+                canvas.drawRect(x1, y, x2, y + lineHeight, findPaint);
+                index += Math.max(1, findQuery.length());
+            }
+        }
+    }
+
+    @Override
+    public boolean onTouchEvent(MotionEvent event) {
+        if (event.getAction() == MotionEvent.ACTION_DOWN) {
+            scroller.forceFinished(true);
+            selecting = false;
+        }
+        if (selecting && event.getAction() == MotionEvent.ACTION_MOVE) {
+            cursor = offsetAt(event.getX(), event.getY());
+            ensureCursorVisible();
+            notifyCursor();
+            invalidate();
+            return true;
+        }
+        boolean handled = gestureDetector.onTouchEvent(event);
+        if (event.getAction() == MotionEvent.ACTION_UP
+                || event.getAction() == MotionEvent.ACTION_CANCEL) {
+            selecting = false;
+        }
+        return true;
+    }
+
+    @Override
+    public boolean performClick() {
+        return super.performClick();
+    }
+
+    private void showKeyboard() {
+        InputMethodManager manager = (InputMethodManager) getContext()
+                .getSystemService(Context.INPUT_METHOD_SERVICE);
+        if (manager != null) {
+            manager.showSoftInput(this, InputMethodManager.SHOW_IMPLICIT);
+        }
+    }
+
+    private void scrollContentBy(int dx, int dy) {
+        setScroll(offsetX + dx, offsetY + dy);
+    }
+
+    private void setScroll(int x, int y) {
+        int oldX = offsetX;
+        int oldY = offsetY;
+        offsetX = Math.max(0, Math.min(x, maxScrollX()));
+        offsetY = Math.max(0, Math.min(y, maxScrollY()));
+        if (oldX != offsetX || oldY != offsetY) {
+            dismissCompletion();
+            invalidate();
+        }
+    }
+
+    private int maxScrollX() {
+        int content = contentLeft() + maxLineChars * charWidth + getPaddingRight();
+        return Math.max(0, content - getWidth());
+    }
+
+    private int maxScrollY() {
+        int content = getPaddingTop() + lineCount * lineHeight + getPaddingBottom();
+        return Math.max(0, content - getHeight());
+    }
+
+    private void clampScroll() {
+        offsetX = Math.max(0, Math.min(offsetX, maxScrollX()));
+        offsetY = Math.max(0, Math.min(offsetY, maxScrollY()));
+    }
+
+    private void ensureCursorVisible() {
+        int line = lineForOffset(cursor);
+        int y = getPaddingTop() + line * lineHeight - offsetY;
+        if (y < getPaddingTop()) {
+            offsetY = Math.max(0, offsetY + y - getPaddingTop());
+        } else if (y + lineHeight > getHeight() - getPaddingBottom()) {
+            offsetY = Math.min(maxScrollY(),
+                    offsetY + y + lineHeight - getHeight() + getPaddingBottom());
+        }
+        float x = contentLeft() - offsetX + advance(lineStart(line), cursor);
+        if (x < contentLeft()) {
+            offsetX = Math.max(0, (int) (offsetX - (contentLeft() - x)));
+        } else if (x > getWidth() - getPaddingRight()) {
+            offsetX = Math.min(maxScrollX(),
+                    (int) (offsetX + x - getWidth() + getPaddingRight()));
+        }
+    }
+
+    @Override
+    public void computeScroll() {
+        if (scroller.computeScrollOffset()) {
+            setScroll(scroller.getCurrX(), scroller.getCurrY());
+            postInvalidateOnAnimation();
+        }
+    }
+
+    @Override
+    public void onSizeChanged(int w, int h, int oldw, int oldh) {
+        super.onSizeChanged(w, h, oldw, oldh);
+        clampScroll();
+    }
+
+    @Override
+    protected void onFocusChanged(boolean gainFocus, int direction,
+                                  android.graphics.Rect previouslyFocusedRect) {
+        super.onFocusChanged(gainFocus, direction, previouslyFocusedRect);
+        handler.removeCallbacks(blinkRunnable);
+        cursorVisible = true;
+        if (gainFocus) {
+            handler.postDelayed(blinkRunnable, 520);
+        }
+        invalidate();
+    }
+
+    @Override
+    protected void onDetachedFromWindow() {
+        handler.removeCallbacks(completionRunnable);
+        handler.removeCallbacks(blinkRunnable);
+        dismissCompletion();
+        super.onDetachedFromWindow();
+    }
+
+    @Override
+    public boolean onCheckIsTextEditor() {
+        return true;
+    }
+
+    @Override
+    public InputConnection onCreateInputConnection(EditorInfo outAttrs) {
+        outAttrs.inputType = InputType.TYPE_CLASS_TEXT
+                | InputType.TYPE_TEXT_FLAG_MULTI_LINE
+                | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS;
+        outAttrs.imeOptions = EditorInfo.IME_FLAG_NO_EXTRACT_UI | EditorInfo.IME_ACTION_NONE;
+        outAttrs.initialSelStart = getSelectionStart();
+        outAttrs.initialSelEnd = getSelectionEnd();
+        return new EditorInputConnection(this);
+    }
+
+    @Override
+    public boolean onKeyDown(int keyCode, KeyEvent event) {
+        if (event.isCtrlPressed()) {
+            switch (keyCode) {
+                case KeyEvent.KEYCODE_S:
+                    if (listener != null) {
+                        listener.onSaveRequested();
+                    }
+                    return true;
+                case KeyEvent.KEYCODE_Z:
+                    if (event.isShiftPressed()) {
+                        redo();
+                    } else {
+                        undo();
+                    }
+                    return true;
+                case KeyEvent.KEYCODE_Y:
+                    redo();
+                    return true;
+                case KeyEvent.KEYCODE_A:
+                    setSelection(0, buffer.length());
+                    return true;
+                case KeyEvent.KEYCODE_C:
+                    copySelection();
+                    return true;
+                case KeyEvent.KEYCODE_X:
+                    cutSelection();
+                    return true;
+                case KeyEvent.KEYCODE_V:
+                    paste();
+                    return true;
+                case KeyEvent.KEYCODE_SPACE:
+                    requestCompletion();
+                    return true;
+                default:
+                    break;
+            }
+        }
+        if (completionPopup != null) {
+            if (keyCode == KeyEvent.KEYCODE_BACK || keyCode == KeyEvent.KEYCODE_ESCAPE) {
+                dismissCompletion();
+                return true;
+            }
+            if (keyCode == KeyEvent.KEYCODE_DPAD_DOWN) {
+                completionList.setSelection(Math.min(completionList.getCount() - 1,
+                        completionList.getSelectedItemPosition() + 1));
+                return true;
+            }
+            if (keyCode == KeyEvent.KEYCODE_DPAD_UP) {
+                completionList.setSelection(Math.max(0,
+                        completionList.getSelectedItemPosition() - 1));
+                return true;
+            }
+            if (keyCode == KeyEvent.KEYCODE_ENTER) {
+                int position = completionList.getSelectedItemPosition();
+                if (position >= 0) {
+                    completionList.performItemClick(completionList.getChildAt(position),
+                            position, completionList.getItemIdAtPosition(position));
+                    return true;
                 }
             }
         }
-        super.onDraw(canvas);
+        switch (keyCode) {
+            case KeyEvent.KEYCODE_ENTER:
+                insertNewline();
+                return true;
+            case KeyEvent.KEYCODE_DEL:
+                deleteBackward();
+                return true;
+            case KeyEvent.KEYCODE_FORWARD_DEL:
+                deleteForward();
+                return true;
+            case KeyEvent.KEYCODE_TAB:
+                replaceSelection("    ", true);
+                return true;
+            case KeyEvent.KEYCODE_DPAD_LEFT:
+                moveHorizontal(-1, event.isShiftPressed());
+                return true;
+            case KeyEvent.KEYCODE_DPAD_RIGHT:
+                moveHorizontal(1, event.isShiftPressed());
+                return true;
+            case KeyEvent.KEYCODE_DPAD_UP:
+                moveVertical(-1, event.isShiftPressed());
+                return true;
+            case KeyEvent.KEYCODE_DPAD_DOWN:
+                moveVertical(1, event.isShiftPressed());
+                return true;
+            case KeyEvent.KEYCODE_MOVE_HOME:
+                setCursor(lineStart(lineForOffset(cursor)), event.isShiftPressed());
+                return true;
+            case KeyEvent.KEYCODE_MOVE_END:
+                setCursor(lineEnd(lineForOffset(cursor)), event.isShiftPressed());
+                return true;
+            case KeyEvent.KEYCODE_PAGE_UP:
+                moveVertical(-Math.max(1, getHeight() / Math.max(1, lineHeight)),
+                        event.isShiftPressed());
+                return true;
+            case KeyEvent.KEYCODE_PAGE_DOWN:
+                moveVertical(Math.max(1, getHeight() / Math.max(1, lineHeight)),
+                        event.isShiftPressed());
+                return true;
+            default:
+                break;
+        }
+        int unicode = event.getUnicodeChar(event.getMetaState());
+        if (unicode >= 32 && !event.isCtrlPressed() && !event.isAltPressed()) {
+            replaceSelection(String.valueOf((char) unicode), true);
+            return true;
+        }
+        return super.onKeyDown(keyCode, event);
     }
 
-    @Override
-    protected void onScrollChanged(int l, int t, int oldl, int oldt) {
-        super.onScrollChanged(l, t, oldl, oldt);
+    private void moveHorizontal(int direction, boolean extend) {
+        setCursor(Math.max(0, Math.min(cursor + direction, buffer.length())), extend);
+    }
+
+    private void moveVertical(int delta, boolean extend) {
+        int line = lineForOffset(cursor);
+        int column = cursor - lineStart(line);
+        int targetLine = Math.max(0, Math.min(line + delta, lineCount - 1));
+        setCursor(offsetForColumn(targetLine, column), extend);
+    }
+
+    private void setCursor(int offset, boolean extend) {
+        cursor = Math.max(0, Math.min(offset, buffer.length()));
+        if (!extend) {
+            selectionAnchor = cursor;
+        }
+        ensureCursorVisible();
+        notifyCursor();
         invalidate();
-        if (completionPopup != null) {
-            dismissCompletion();
+    }
+
+    private void insertNewline() {
+        int start = getSelectionStart();
+        int lineStart = lineStart(lineForOffset(start));
+        StringBuilder indent = new StringBuilder();
+        for (int i = lineStart; i < start; i++) {
+            char c = buffer.charAt(i);
+            if (c == ' ' || c == '\t') {
+                indent.append(c);
+            } else {
+                break;
+            }
+        }
+        String text = "\n" + indent;
+        if (start > 0 && buffer.charAt(start - 1) == '{') {
+            text += "    ";
+        }
+        replaceSelection(text, true);
+    }
+
+    private void deleteBackward() {
+        if (getSelectionStart() != getSelectionEnd()) {
+            replaceSelection("", true);
+        } else if (cursor > 0) {
+            replaceRange(cursor - 1, cursor, "", true);
         }
     }
 
-    @Override
-    protected void onSelectionChanged(int selStart, int selEnd) {
-        super.onSelectionChanged(selStart, selEnd);
-        if (listener != null && getLayout() != null) {
-            listener.onCursorChanged(getCursorLine(), getCursorColumn());
+    private void deleteForward() {
+        if (getSelectionStart() != getSelectionEnd()) {
+            replaceSelection("", true);
+        } else if (cursor < buffer.length()) {
+            replaceRange(cursor, cursor + 1, "", true);
         }
-        invalidate();
     }
 
-    public int getCursorLine() {
-        android.text.Layout layout = getLayout();
-        if (layout == null) {
-            return 1;
+    private void copySelection() {
+        int start = getSelectionStart();
+        int end = getSelectionEnd();
+        if (start == end) {
+            return;
         }
-        return layout.getLineForOffset(Math.max(0, getSelectionStart())) + 1;
+        ClipboardManager clipboard = (ClipboardManager) getContext()
+                .getSystemService(Context.CLIPBOARD_SERVICE);
+        if (clipboard != null) {
+            clipboard.setPrimaryClip(ClipData.newPlainText("Gupia",
+                    buffer.substring(start, end)));
+        }
     }
 
-    public int getCursorColumn() {
-        android.text.Layout layout = getLayout();
-        if (layout == null) {
-            return 1;
+    private void cutSelection() {
+        copySelection();
+        if (getSelectionStart() != getSelectionEnd()) {
+            replaceSelection("", true);
         }
-        int offset = Math.max(0, getSelectionStart());
-        int line = layout.getLineForOffset(offset);
-        return offset - layout.getLineStart(line) + 1;
     }
 
-    public void requestCompletion() {
-        handler.removeCallbacks(completionRunnable);
-        showCompletions();
+    private void paste() {
+        ClipboardManager clipboard = (ClipboardManager) getContext()
+                .getSystemService(Context.CLIPBOARD_SERVICE);
+        if (clipboard == null || !clipboard.hasPrimaryClip()
+                || clipboard.getPrimaryClip() == null
+                || clipboard.getPrimaryClip().getItemCount() == 0) {
+            return;
+        }
+        CharSequence text = clipboard.getPrimaryClip().getItemAt(0).coerceToText(getContext());
+        replaceSelection(text, true);
+    }
+
+    private void commitText(CharSequence text) {
+        if (composingStart >= 0) {
+            String value = text == null ? "" : text.toString();
+            replaceRange(composingStart, composingEnd, value, false);
+            Edit edit = new Edit(composingStart, composingBaseRemoved, value,
+                    composingBaseStart, composingBaseEnd, composingStart + value.length(),
+                    composingStart + value.length());
+            if (composingBaseEnd - composingBaseStart <= UNDO_LIMIT_CHARS
+                    && edit.size() <= UNDO_LIMIT_CHARS) {
+                pushUndo(edit);
+            }
+            composingStart = -1;
+            composingEnd = -1;
+            composingBaseRemoved = "";
+        } else {
+            replaceSelection(text, true);
+        }
+    }
+
+    private void setComposingText(CharSequence text) {
+        String value = text == null ? "" : text.toString();
+        if (composingStart < 0) {
+            composingBaseStart = getSelectionStart();
+            composingBaseEnd = getSelectionEnd();
+            composingBaseRemoved = composingBaseEnd - composingBaseStart <= UNDO_LIMIT_CHARS
+                    ? buffer.substring(composingBaseStart, composingBaseEnd) : "";
+            composingStart = composingBaseStart;
+            composingEnd = composingBaseEnd;
+        }
+        replaceRange(composingStart, composingEnd, value, false);
+        composingEnd = composingStart + value.length();
+    }
+
+    private void finishComposing() {
+        if (composingStart < 0) {
+            return;
+        }
+        String value = buffer.substring(composingStart, composingEnd);
+        replaceRange(composingStart, composingEnd, value, false);
+        Edit edit = new Edit(composingStart, composingBaseRemoved, value,
+                composingBaseStart, composingBaseEnd, composingStart + value.length(),
+                composingStart + value.length());
+        if (composingBaseEnd - composingBaseStart <= UNDO_LIMIT_CHARS
+                && edit.size() <= UNDO_LIMIT_CHARS) {
+            pushUndo(edit);
+        }
+        composingStart = -1;
+        composingEnd = -1;
+        composingBaseRemoved = "";
+    }
+
+    private void deleteSurrounding(int before, int after) {
+        finishComposing();
+        int start = Math.max(0, getSelectionStart() - Math.max(0, before));
+        int end = Math.min(buffer.length(), getSelectionEnd() + Math.max(0, after));
+        if (start != end) {
+            replaceRange(start, end, "", true);
+        }
     }
 
     private void showCompletions() {
-        if (language != SyntaxHighlighter.Language.JAVA || languageServer == null || file == null) {
+        if (language != SyntaxHighlighter.Language.JAVA || languageServer == null
+                || file == null || buffer.length() == 0) {
             return;
         }
-        String text = getText().toString();
-        int cursor = getSelectionStart();
-        if (cursor < 0 || cursor > text.length()) {
+        int position = cursor;
+        int start = position;
+        while (start > 0) {
+            char c = buffer.charAt(start - 1);
+            if (Character.isLetterOrDigit(c) || c == '_' || c == '$' || c == '.') {
+                start--;
+            } else {
+                break;
+            }
+        }
+        if (start == position) {
             return;
         }
-        List<JavaCompletion> items = languageServer.complete(text, cursor, file);
+        int windowStart = Math.max(0, position - COMPLETION_WINDOW);
+        int windowEnd = Math.min(buffer.length(), position + 2000);
+        String text = buffer.substring(windowStart, windowEnd);
+        List<JavaCompletion> items = languageServer.complete(text, position - windowStart, file);
         if (items.isEmpty()) {
             dismissCompletion();
             return;
         }
-        String prefix = prefixAt(text, cursor);
-        if (prefix.isEmpty()) {
-            return;
-        }
-        completionStart = cursor - prefix.length();
+        completionStart = start;
         if (completionPopup != null) {
             completionPopup.dismiss();
         }
@@ -430,38 +1161,26 @@ public final class CodeEditorView extends AppCompatEditText {
         completionPopup.setFocusable(false);
         completionPopup.setInputMethodMode(PopupWindow.INPUT_METHOD_NOT_NEEDED);
         completionPopup.setOnDismissListener(() -> completionPopup = null);
-        completionList.setOnItemClickListener((parent, view, position, id) -> {
-            JavaCompletion item = items.get(position);
-            Editable editable = getText();
-            int end = getSelectionStart();
-            if (completionStart <= end && end <= editable.length()) {
-                editable.replace(completionStart, end, item.label);
-                setSelection(completionStart + item.label.length());
-            }
+        completionList.setOnItemClickListener((parent, view, index, id) -> {
+            JavaCompletion item = items.get(index);
+            replaceRange(completionStart, cursor, item.label, true);
             dismissCompletion();
         });
 
-        android.text.Layout layout = getLayout();
         int[] location = new int[2];
         getLocationOnScreen(location);
-        int x;
-        int y;
-        if (layout != null) {
-            int line = layout.getLineForOffset(cursor);
-            x = (int) layout.getPrimaryHorizontal(cursor) + getTotalPaddingLeft() - getScrollX();
-            y = layout.getLineBottom(line) + getExtendedPaddingTop() - getScrollY();
-        } else {
-            x = getTotalPaddingLeft();
-            y = getTotalPaddingTop();
-        }
+        int line = lineForOffset(cursor);
+        int x = (int) (contentLeft() - offsetX + advance(lineStart(line), cursor));
+        int y = getPaddingTop() - offsetY + (line + 1) * lineHeight;
         int screenWidth = getResources().getDisplayMetrics().widthPixels;
         int screenHeight = getResources().getDisplayMetrics().heightPixels;
         int absoluteX = Math.max(dp(4), Math.min(location[0] + x, screenWidth - dp(314)));
         int absoluteY = location[1] + y;
         if (absoluteY + height > screenHeight) {
-            absoluteY = Math.max(dp(4), location[1] + y - height - getLineHeight());
+            absoluteY = Math.max(dp(4), location[1] + y - height - lineHeight);
         }
-        completionPopup.showAtLocation(this, Gravity.TOP | Gravity.START, absoluteX, absoluteY);
+        completionPopup.showAtLocation(this, Gravity.TOP | Gravity.START,
+                absoluteX, absoluteY);
     }
 
     private void dismissCompletion() {
@@ -471,212 +1190,139 @@ public final class CodeEditorView extends AppCompatEditText {
         }
     }
 
-    private String prefixAt(String text, int cursor) {
-        int start = cursor;
-        while (start > 0) {
-            char c = text.charAt(start - 1);
-            if (Character.isLetterOrDigit(c) || c == '_' || c == '$' || c == '.') {
-                start--;
-            } else {
-                break;
-            }
-        }
-        return text.substring(start, cursor);
-    }
-
-    public boolean findNext(String query, boolean backwards) {
-        if (query == null || query.isEmpty()) {
-            return false;
-        }
-        String text = getText().toString();
-        int start = backwards ? getSelectionStart() - 1 : getSelectionEnd();
-        int index;
-        if (backwards) {
-            index = start >= 0 ? text.lastIndexOf(query, start) : -1;
-            if (index < 0) {
-                index = text.lastIndexOf(query);
-            }
-        } else {
-            index = start <= text.length() ? text.indexOf(query, start) : -1;
-            if (index < 0) {
-                index = text.indexOf(query);
-            }
-        }
-        if (index < 0) {
-            return false;
-        }
-        setSelection(index, index + query.length());
-        highlightFind(query);
-        return true;
-    }
-
-    public int replaceCurrent(String query, String replacement) {
-        if (query == null || query.isEmpty()) {
-            return 0;
-        }
-        int start = getSelectionStart();
-        int end = getSelectionEnd();
-        String selected = getText().subSequence(Math.max(0, start), Math.max(0, end)).toString();
-        if (!selected.equals(query)) {
-            if (!findNext(query, false)) {
-                return 0;
-            }
-            start = getSelectionStart();
-            end = getSelectionEnd();
-        }
-        getText().replace(start, end, replacement == null ? "" : replacement);
-        setSelection(start + (replacement == null ? 0 : replacement.length()));
-        highlightFind(query);
-        return 1;
-    }
-
-    public int replaceAll(String query, String replacement) {
-        if (query == null || query.isEmpty()) {
-            return 0;
-        }
-        String text = getText().toString();
-        int count = 0;
-        int index = 0;
-        while ((index = text.indexOf(query, index)) >= 0) {
-            count++;
-            index += query.length();
-        }
-        if (count > 0) {
-            String result = text.replace(query, replacement == null ? "" : replacement);
-            suppress = true;
-            setText(result);
-            suppress = false;
-            setModified(true);
-            highlightNow();
-        }
-        return count;
-    }
-
-    public void highlightFind(String query) {
-        Editable editable = getText();
-        for (FindSpan span : editable.getSpans(0, editable.length(), FindSpan.class)) {
-            editable.removeSpan(span);
-        }
-        if (query == null || query.isEmpty()) {
-            return;
-        }
-        int index = 0;
-        int count = 0;
-        while ((index = editable.toString().indexOf(query, index)) >= 0 && count < 1000) {
-            editable.setSpan(new FindSpan(color(R.color.gupia_selection)), index,
-                    index + query.length(), Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
-            index += query.length();
-            count++;
-        }
-    }
-
-    public void undo() {
-        if (undoStack.isEmpty()) {
-            return;
-        }
-        redoStack.push(new EditState(getText().toString(), getSelectionStart(),
-                getSelectionEnd()));
-        applyState(undoStack.pop());
-    }
-
-    public void redo() {
-        if (redoStack.isEmpty()) {
-            return;
-        }
-        undoStack.push(new EditState(getText().toString(), getSelectionStart(),
-                getSelectionEnd()));
-        applyState(redoStack.pop());
-    }
-
-    private void applyState(EditState state) {
-        suppress = true;
-        setText(state.text);
-        setSelection(Math.min(state.start, length()), Math.min(state.end, length()));
-        suppress = false;
-        setModified(true);
-        updatePadding();
-        highlightNow();
-    }
-
-    private void clearUndo() {
-        undoStack.clear();
-        redoStack.clear();
-    }
-
-    @Override
-    public boolean onKeyDown(int keyCode, KeyEvent event) {
-        if (event.isCtrlPressed() && keyCode == KeyEvent.KEYCODE_SPACE) {
-            requestCompletion();
-            return true;
-        }
-        if (event.isCtrlPressed() && keyCode == KeyEvent.KEYCODE_S) {
-            if (listener != null) {
-                listener.onSaveRequested();
-            }
-            return true;
-        }
-        if (completionPopup != null) {
-            if (keyCode == KeyEvent.KEYCODE_BACK) {
-                dismissCompletion();
-                return true;
-            }
-            if (keyCode == KeyEvent.KEYCODE_DPAD_DOWN) {
-                int next = Math.min(completionList.getCount() - 1,
-                        completionList.getSelectedItemPosition() + 1);
-                completionList.setSelection(next);
-                return true;
-            }
-            if (keyCode == KeyEvent.KEYCODE_DPAD_UP) {
-                int previous = Math.max(0, completionList.getSelectedItemPosition() - 1);
-                completionList.setSelection(previous);
-                return true;
-            }
-            if (keyCode == KeyEvent.KEYCODE_ENTER) {
-                int position = completionList.getSelectedItemPosition();
-                if (position >= 0) {
-                    completionList.performItemClick(
-                            completionList.getChildAt(position), position,
-                            completionList.getItemIdAtPosition(position));
-                    return true;
-                }
-            }
-        }
-        if (keyCode == KeyEvent.KEYCODE_TAB && getSelectionStart() == getSelectionEnd()) {
-            int cursor = getSelectionStart();
-            getText().replace(cursor, cursor, "    ");
-            return true;
-        }
-        if (keyCode == KeyEvent.KEYCODE_ENTER && getSelectionStart() == getSelectionEnd()) {
-            int cursor = getSelectionStart();
-            String text = getText().toString();
-            int lineStart = text.lastIndexOf('\n', Math.max(0, cursor - 1)) + 1;
-            StringBuilder indent = new StringBuilder();
-            for (int i = lineStart; i < text.length() && (text.charAt(i) == ' '
-                    || text.charAt(i) == '\t'); i++) {
-                indent.append(text.charAt(i));
-            }
-            String insert = "\n" + indent;
-            if (cursor > 0 && text.charAt(cursor - 1) == '{') {
-                insert += "    ";
-            }
-            getText().replace(cursor, cursor, insert);
-            return true;
-        }
-        return super.onKeyDown(keyCode, event);
-    }
-
-    @Override
-    protected void onDetachedFromWindow() {
-        handler.removeCallbacks(highlightRunnable);
-        handler.removeCallbacks(completionRunnable);
-        dismissCompletion();
-        super.onDetachedFromWindow();
-    }
-
     private int dp(int value) {
-        return Math.round(android.util.TypedValue.applyDimension(
-                android.util.TypedValue.COMPLEX_UNIT_DIP, value,
+        return Math.round(TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, value,
                 getResources().getDisplayMetrics()));
+    }
+
+    private final class GestureListener extends GestureDetector.SimpleOnGestureListener {
+        @Override
+        public boolean onDown(MotionEvent e) {
+            return true;
+        }
+
+        @Override
+        public boolean onSingleTapUp(MotionEvent e) {
+            selecting = false;
+            cursor = offsetAt(e.getX(), e.getY());
+            selectionAnchor = cursor;
+            requestFocus();
+            showKeyboard();
+            ensureCursorVisible();
+            notifyCursor();
+            invalidate();
+            performClick();
+            return true;
+        }
+
+        @Override
+        public boolean onScroll(MotionEvent e1, MotionEvent e2, float distanceX,
+                                float distanceY) {
+            scrollContentBy((int) distanceX, (int) distanceY);
+            return true;
+        }
+
+        @Override
+        public boolean onFling(MotionEvent e1, MotionEvent e2, float velocityX,
+                               float velocityY) {
+            scroller.fling(offsetX, offsetY, (int) -velocityX, (int) -velocityY,
+                    0, maxScrollX(), 0, maxScrollY());
+            postInvalidateOnAnimation();
+            return true;
+        }
+
+        @Override
+        public void onLongPress(MotionEvent e) {
+            selecting = true;
+            cursor = offsetAt(e.getX(), e.getY());
+            selectionAnchor = cursor;
+            requestFocus();
+            notifyCursor();
+            invalidate();
+        }
+    }
+
+    private final class EditorInputConnection extends BaseInputConnection {
+        EditorInputConnection(CodeEditorView view) {
+            super(view, true);
+        }
+
+        @Override
+        public boolean commitText(CharSequence text, int newCursorPosition) {
+            CodeEditorView.this.commitText(text);
+            return true;
+        }
+
+        @Override
+        public boolean setComposingText(CharSequence text, int newCursorPosition) {
+            CodeEditorView.this.setComposingText(text);
+            return true;
+        }
+
+        @Override
+        public boolean finishComposingText() {
+            CodeEditorView.this.finishComposing();
+            return true;
+        }
+
+        @Override
+        public boolean deleteSurroundingText(int beforeLength, int afterLength) {
+            CodeEditorView.this.deleteSurrounding(beforeLength, afterLength);
+            return true;
+        }
+
+        @Override
+        public boolean deleteSurroundingTextInCodePoints(int beforeLength, int afterLength) {
+            CodeEditorView.this.deleteSurrounding(beforeLength, afterLength);
+            return true;
+        }
+
+        @Override
+        public CharSequence getTextBeforeCursor(int length, int flags) {
+            int start = Math.max(0, cursor - Math.max(0, Math.min(length, 4096)));
+            return buffer.substring(start, cursor);
+        }
+
+        @Override
+        public CharSequence getTextAfterCursor(int length, int flags) {
+            int end = Math.min(buffer.length(), cursor + Math.max(0, Math.min(length, 4096)));
+            return buffer.substring(cursor, end);
+        }
+
+        @Override
+        public CharSequence getSelectedText(int flags) {
+            return buffer.substring(getSelectionStart(), getSelectionEnd());
+        }
+
+        @Override
+        public int getCursorCapsMode(int reqModes) {
+            return 0;
+        }
+
+        @Override
+        public boolean setSelection(int start, int end) {
+            CodeEditorView.this.setSelection(start, end);
+            return true;
+        }
+
+        @Override
+        public boolean sendKeyEvent(KeyEvent event) {
+            if (event.getAction() == KeyEvent.ACTION_DOWN) {
+                return CodeEditorView.this.onKeyDown(event.getKeyCode(), event);
+            }
+            return CodeEditorView.this.onKeyUp(event.getKeyCode(), event);
+        }
+
+        @Override
+        public boolean performEditorAction(int editorAction) {
+            return false;
+        }
+
+        @Override
+        public void closeConnection() {
+            dismissCompletion();
+            super.closeConnection();
+        }
     }
 
     private final class CompletionAdapter extends BaseAdapter {
@@ -743,21 +1389,28 @@ public final class CodeEditorView extends AppCompatEditText {
         }
     }
 
-    private static final class EditState {
-        final String text;
-        final int start;
-        final int end;
+    private static final class Edit {
+        final int offset;
+        final String removed;
+        final String inserted;
+        final int selectionBeforeStart;
+        final int selectionBeforeEnd;
+        final int selectionAfterStart;
+        final int selectionAfterEnd;
 
-        EditState(String text, int start, int end) {
-            this.text = text;
-            this.start = Math.max(0, start);
-            this.end = Math.max(0, end);
+        Edit(int offset, String removed, String inserted, int selectionBeforeStart,
+             int selectionBeforeEnd, int selectionAfterStart, int selectionAfterEnd) {
+            this.offset = offset;
+            this.removed = removed == null ? "" : removed;
+            this.inserted = inserted == null ? "" : inserted;
+            this.selectionBeforeStart = selectionBeforeStart;
+            this.selectionBeforeEnd = selectionBeforeEnd;
+            this.selectionAfterStart = selectionAfterStart;
+            this.selectionAfterEnd = selectionAfterEnd;
         }
-    }
 
-    private static final class FindSpan extends BackgroundColorSpan {
-        FindSpan(int color) {
-            super(color);
+        int size() {
+            return removed.length() + inserted.length();
         }
     }
 }

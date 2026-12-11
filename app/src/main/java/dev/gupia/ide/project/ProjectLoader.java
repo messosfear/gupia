@@ -6,10 +6,15 @@ import org.w3c.dom.Node;
 import org.w3c.dom.NodeList;
 
 import java.io.File;
+import java.io.FileInputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Properties;
+import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -52,19 +57,32 @@ public final class ProjectLoader {
     }
 
     public static Project load(File root) throws IOException {
+        return load(root, new HashSet<>());
+    }
+
+    private static Project load(File root, Set<String> loaded) throws IOException {
         if (root == null || !root.isDirectory()) {
             throw new IOException("Not a project folder: " + root);
         }
+        File canonicalRoot;
+        try {
+            canonicalRoot = root.getCanonicalFile();
+        } catch (IOException e) {
+            canonicalRoot = root.getAbsoluteFile();
+        }
+        if (!loaded.add(canonicalRoot.getPath())) {
+            return null;
+        }
         Project project;
-        if (detect(root) == ProjectType.ECLIPSE) {
-            project = loadEclipse(root);
+        if (detect(canonicalRoot) == ProjectType.ECLIPSE) {
+            project = loadEclipse(canonicalRoot);
         } else {
-            project = loadGradle(root);
+            project = loadGradle(canonicalRoot);
         }
         parseManifest(project);
         addLooseLibraries(project);
         if (project.name == null || project.name.isEmpty()) {
-            project.name = root.getName();
+            project.name = canonicalRoot.getName();
         }
         if (project.packageName == null || project.packageName.isEmpty()) {
             project.packageName = "com.example.app";
@@ -75,7 +93,95 @@ public final class ProjectLoader {
         if (project.applicationId == null || project.applicationId.isEmpty()) {
             project.applicationId = project.packageName;
         }
+        loadLibraries(project, loaded);
         return project;
+    }
+
+    private static void loadLibraries(Project project, Set<String> loaded) throws IOException {
+        File properties = new File(project.root, "project.properties");
+        if (!properties.isFile()) {
+            properties = new File(project.root, "default.properties");
+        }
+        if (!properties.isFile()) {
+            return;
+        }
+        Properties values = new Properties();
+        try (InputStream in = new FileInputStream(properties)) {
+            values.load(in);
+        } catch (IOException ignored) {
+            return;
+        }
+        List<String> keys = new ArrayList<>();
+        for (String key : values.stringPropertyNames()) {
+            if (key.startsWith("android.library.reference.")) {
+                keys.add(key);
+            }
+        }
+        keys.sort((left, right) -> Integer.compare(referenceIndex(left),
+                referenceIndex(right)));
+        for (String key : keys) {
+            String value = values.getProperty(key, "").trim();
+            if (value.isEmpty()) {
+                continue;
+            }
+            File libraryRoot = new File(value);
+            if (!libraryRoot.isAbsolute()) {
+                libraryRoot = new File(project.root, value);
+            }
+            if (!libraryRoot.isDirectory()) {
+                continue;
+            }
+            Project library = load(libraryRoot, loaded);
+            if (library != null) {
+                mergeLibrary(project, library);
+            }
+        }
+    }
+
+    private static int referenceIndex(String key) {
+        int dot = key.lastIndexOf('.');
+        if (dot < 0) {
+            return Integer.MAX_VALUE;
+        }
+        try {
+            return Integer.parseInt(key.substring(dot + 1));
+        } catch (NumberFormatException e) {
+            return Integer.MAX_VALUE;
+        }
+    }
+
+    private static void mergeLibrary(Project project, Project library) {
+        project.libraryProjects.add(library);
+        addAllUnique(project.sourceDirs, library.sourceDirs);
+        addAllUnique(project.resDirs, library.resDirs);
+        addAllUnique(project.assetDirs, library.assetDirs);
+        addAllUnique(project.jniLibDirs, library.jniLibDirs);
+        addAllUnique(project.libJars, library.libJars);
+        addAllUnique(project.localAars, library.localAars);
+        addAllUnique(project.dependencies, library.dependencies);
+        for (File manifest : library.libraryManifests) {
+            if (!project.libraryManifests.contains(manifest)) {
+                project.libraryManifests.add(manifest);
+            }
+        }
+        if (library.manifest != null && library.manifest.isFile()
+                && !library.manifest.equals(project.manifest)
+                && !project.libraryManifests.contains(library.manifest)) {
+            project.libraryManifests.add(library.manifest);
+        }
+        if (library.packageName != null && !library.packageName.isEmpty()
+                && !library.packageName.equals(project.packageName)) {
+            project.extraRPackages.add(library.packageName);
+        }
+        project.extraRPackages.addAll(library.extraRPackages);
+    }
+
+    private static <T> void addAllUnique(List<T> target, List<T> values) {
+        for (T value : values) {
+            if (value != null && !target.contains(value)) {
+                target.add(value);
+            }
+        }
     }
 
     private static Project loadGradle(File root) throws IOException {
@@ -389,5 +495,38 @@ public final class ProjectLoader {
 
     public static String safePackage(String pkg) {
         return pkg.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9_.]", "");
+    }
+
+    /**
+     * Appends an ADT library reference to project.properties. Existing content,
+     * including comments and target=, is preserved.
+     */
+    public static void addLibraryReference(File projectRoot, File libraryRoot)
+            throws IOException {
+        if (projectRoot == null || !projectRoot.isDirectory()) {
+            throw new IOException("Project folder not found");
+        }
+        if (libraryRoot == null || !libraryRoot.isDirectory()
+                || (!new File(libraryRoot, "AndroidManifest.xml").isFile()
+                && !new File(libraryRoot, "src/main/AndroidManifest.xml").isFile())) {
+            throw new IOException("Library folder must contain AndroidManifest.xml");
+        }
+        File properties = new File(projectRoot, "project.properties");
+        String text = properties.isFile() ? FileUtils.readText(properties) : "";
+        int next = 1;
+        Matcher matcher = Pattern.compile("android\\.library\\.reference\\.(\\d+)")
+                .matcher(text);
+        while (matcher.find()) {
+            try {
+                next = Math.max(next, Integer.parseInt(matcher.group(1)) + 1);
+            } catch (NumberFormatException ignored) {
+            }
+        }
+        if (!text.isEmpty() && !text.endsWith("\n")) {
+            text += "\n";
+        }
+        text += "android.library.reference." + next + "="
+                + libraryRoot.getAbsolutePath() + "\n";
+        FileUtils.writeText(properties, text);
     }
 }

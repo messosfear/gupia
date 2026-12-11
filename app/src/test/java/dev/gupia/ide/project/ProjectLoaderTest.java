@@ -52,4 +52,40 @@ public class ProjectLoaderTest {
         assertEquals(35, loaded.compileSdk);
         assertEquals(24, loaded.minSdk);
     }
+
+    @Test
+    public void loadsAdtLibraryReferencesFromProjectProperties() throws Exception {
+        File workspace = temporaryFolder.newFolder("workspace");
+        Project app = ProjectCreator.create(workspace, "App", "com.example.app",
+                ProjectType.ECLIPSE);
+        Project library = ProjectCreator.create(workspace, "Lib", "com.example.lib",
+                ProjectType.ECLIPSE);
+
+        ProjectLoader.addLibraryReference(app.root, library.root);
+        Project loaded = ProjectLoader.load(app.root);
+
+        assertEquals(1, loaded.libraryProjects.size());
+        assertTrue(loaded.sourceDirs.contains(new File(library.root, "src")));
+        assertTrue(loaded.resDirs.contains(new File(library.root, "res")));
+        assertTrue(loaded.libraryManifests.contains(library.manifest));
+        assertTrue(loaded.extraRPackages.contains("com.example.lib"));
+    }
+
+
+    @Test
+    public void resolvesRelativeAdtLibraryReferences() throws Exception {
+        File workspace = temporaryFolder.newFolder("workspace-relative");
+        Project app = ProjectCreator.create(workspace, "RelativeApp", "com.example.relative",
+                ProjectType.ECLIPSE);
+        Project library = ProjectCreator.create(workspace, "RelativeLib", "com.example.relative.lib",
+                ProjectType.ECLIPSE);
+        dev.gupia.ide.util.FileUtils.writeText(new File(app.root, "project.properties"),
+                "target=android-35\nandroid.library.reference.1=../RelativeLib\n");
+
+        Project loaded = ProjectLoader.load(app.root);
+
+        assertEquals(1, loaded.libraryProjects.size());
+        assertTrue(loaded.sourceDirs.contains(new File(library.root, "src")));
+    }
+
 }

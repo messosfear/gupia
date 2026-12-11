@@ -84,6 +84,9 @@ public final class JavaLanguageServer {
     }
 
     public void indexFile(File file) {
+        if (file == null || file.length() > 4L * 1024 * 1024) {
+            return;
+        }
         try {
             JavaSourceParser.Parsed parsed = JavaSourceParser.parse(file);
             for (JavaSourceParser.Type type : parsed.types) {

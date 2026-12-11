@@ -249,6 +249,10 @@ public class EditorActivity extends AppCompatActivity {
             gotoLine();
             return true;
         }
+        if (id == R.id.action_add_library) {
+            addLibraryProject();
+            return true;
+        }
         if (id == R.id.action_reindex) {
             indexProject();
             return true;
@@ -296,6 +300,9 @@ public class EditorActivity extends AppCompatActivity {
                     this.androidJar = jar;
                     toolbar.setTitle(loaded.name);
                     treeAdapter.setRoot(root);
+                    for (Tab tab : tabs.values()) {
+                        tab.view.setLanguageServer(server);
+                    }
                     openStartFile();
                 });
                 server.index();
@@ -376,7 +383,7 @@ public class EditorActivity extends AppCompatActivity {
         try {
             view.setFile(file);
         } catch (IOException e) {
-            UiUtils.toast(this, "Cannot read " + file.getName());
+            UiUtils.toast(this, "Cannot read " + file.getName() + ": " + e.getMessage());
             return;
         }
         view.setVisibility(View.GONE);
@@ -838,6 +845,38 @@ public class EditorActivity extends AppCompatActivity {
         }
     }
 
+    private void addLibraryProject() {
+        View view = LayoutInflater.from(this).inflate(R.layout.dialog_input, null);
+        TextInputEditText input = view.findViewById(R.id.input);
+        input.setHint("../LibraryProject");
+        new MaterialAlertDialogBuilder(this)
+                .setTitle("Add ADT library")
+                .setMessage("Enter a project folder containing AndroidManifest.xml "
+                        + "or src/main/AndroidManifest.xml. Gupia writes "
+                        + "android.library.reference.N to project.properties.")
+                .setView(view)
+                .setNegativeButton(R.string.cancel, null)
+                .setPositiveButton("Add", (dialog, which) -> {
+                    String value = input.getText() == null ? ""
+                            : input.getText().toString().trim();
+                    if (value.isEmpty()) {
+                        return;
+                    }
+                    File library = new File(value);
+                    if (!library.isAbsolute()) {
+                        library = new File(root, value);
+                    }
+                    try {
+                        ProjectLoader.addLibraryReference(root, library);
+                        UiUtils.toast(this, "Library added");
+                        loadProject();
+                    } catch (IOException e) {
+                        UiUtils.toast(this, "Cannot add library: " + e.getMessage());
+                    }
+                })
+                .show();
+    }
+
     private void gotoLine() {
         if (editor == null) {
             return;
@@ -851,16 +890,7 @@ public class EditorActivity extends AppCompatActivity {
                 .setPositiveButton(R.string.ok, (dialog, which) -> {
                     try {
                         int target = Integer.parseInt(input.getText().toString().trim());
-                        String text = editor.getText().toString();
-                        int offset = 0;
-                        for (int line = 1; line < target; line++) {
-                            int next = text.indexOf('\n', offset);
-                            if (next < 0) {
-                                break;
-                            }
-                            offset = next + 1;
-                        }
-                        editor.setSelection(Math.min(offset, text.length()));
+                        editor.gotoLine(target);
                     } catch (NumberFormatException ignored) {
                     }
                 })
