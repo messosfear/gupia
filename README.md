@@ -69,6 +69,24 @@ Gradle / Eclipse project
   - File-tree folder actions include importing a file into that folder with the
     system document picker.
 
+## Signing
+
+Gupia's own debug builds are signed with `gupia-debug.jks` in the repository
+root. The Gradle debug signing config uses alias `gupia` and the password
+`gupia12` for both the store and key. This is a debug key only; do not use it
+for Play Store or production releases. Keeping it in the repository gives local
+and CI builds the same certificate, so they can update each other. If an older
+Gupia build was signed with a different debug key, uninstall it once before
+installing the first build signed with this key.
+
+Apps built with Gupia get a separate debug key generated on the device at:
+
+`/data/user/0/dev.gupia.ide/files/keys/gupia-debug.p12`
+
+The alias and password are both `gupia`. This file is in Gupia's private app
+storage and is normally not browsable without root. Import a real release
+keystore in Settings to sign distributable apps.
+
 ## Build the IDE
 
 Requirements:

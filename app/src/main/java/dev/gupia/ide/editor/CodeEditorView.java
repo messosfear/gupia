@@ -71,6 +71,7 @@ public final class CodeEditorView extends View {
 
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Paint textPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint measurePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint gutterPaint = new Paint();
     private final Paint dividerPaint = new Paint();
     private final Paint gutterTextPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -147,6 +148,7 @@ public final class CodeEditorView extends View {
         setPadding(0, dp(8), dp(8), dp(8));
 
         textPaint.setTypeface(Typeface.MONOSPACE);
+        measurePaint.setTypeface(Typeface.MONOSPACE);
         gutterTextPaint.setTypeface(Typeface.MONOSPACE);
         gutterTextPaint.setTextAlign(Paint.Align.RIGHT);
         gutterPaint.setColor(color(R.color.gupia_gutter));
@@ -500,6 +502,7 @@ public final class CodeEditorView extends View {
         float px = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, fontSizeSp,
                 getResources().getDisplayMetrics());
         textPaint.setTextSize(px);
+        measurePaint.setTextSize(px);
         gutterTextPaint.setTextSize(px);
         Paint.FontMetricsInt metrics = textPaint.getFontMetricsInt();
         lineHeight = Math.max(dp(12), metrics.descent - metrics.ascent + dp(2));
@@ -583,7 +586,7 @@ public final class CodeEditorView extends View {
         int end = lineEnd(line);
         float advance = 0;
         for (int i = start; i < end; i++) {
-            float width = buffer.charAt(i) == '\t' ? charWidth * 4f : charWidth;
+            float width = charWidth(buffer.charAt(i));
             if (contentX < advance + width / 2f) {
                 return i;
             }
@@ -593,11 +596,18 @@ public final class CodeEditorView extends View {
     }
 
     private float advance(int start, int end) {
-        float x = 0;
-        for (int i = start; i < end; i++) {
-            x += buffer.charAt(i) == '\t' ? charWidth * 4f : charWidth;
+        if (end <= start) {
+            return 0;
         }
-        return x;
+        String text = buffer.substring(start, end);
+        if (text.indexOf('\t') >= 0) {
+            text = text.replace("\t", "    ");
+        }
+        return measurePaint.measureText(text);
+    }
+
+    private float charWidth(char c) {
+        return measurePaint.measureText(c == '\t' ? "    " : String.valueOf(c));
     }
 
     private int gutterWidth() {
@@ -679,7 +689,8 @@ public final class CodeEditorView extends View {
                             textPaint.setColor(color);
                             textPaint.setTypeface(Typeface.create(Typeface.MONOSPACE, style));
                             canvas.drawText(text, displayStart, displayEnd,
-                                    x + displayStart * charWidth, baseline, textPaint);
+                                    x + measurePaint.measureText(text, 0, displayStart),
+                                    baseline, textPaint);
                         });
             }
         }

@@ -14,7 +14,21 @@ android {
         versionName '1.0'
     }
 
+    signingConfigs {
+        debug {
+            // Stable debug key so local and CI builds update each other.
+            storeFile rootProject.file('gupia-debug.jks')
+            storeType 'JKS'
+            storePassword 'gupia12'
+            keyAlias 'gupia'
+            keyPassword 'gupia12'
+        }
+    }
+
     buildTypes {
+        debug {
+            signingConfig signingConfigs.debug
+        }
         release {
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
