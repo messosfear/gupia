@@ -106,6 +106,7 @@ public final class AndroidToolchain implements BuildTools {
         if (!ecjZip.isFile() && assetExists(ASSET_ECJ)) {
             copyAsset(ASSET_ECJ, ecjZip);
         }
+        makeReadOnly(ecjZip);
         if (progress != null) {
             progress.onProgress("Preparing DEX compiler", 70);
         }
@@ -113,6 +114,7 @@ public final class AndroidToolchain implements BuildTools {
         if (!dxZip.isFile() && assetExists(ASSET_DX)) {
             copyAsset(ASSET_DX, dxZip);
         }
+        makeReadOnly(dxZip);
         lambdaStubs = new File(tools, "core-lambda-stubs.jar");
         if (!lambdaStubs.isFile() && assetExists(ASSET_LAMBDA_STUBS)) {
             copyAsset(ASSET_LAMBDA_STUBS, lambdaStubs);
@@ -240,12 +242,23 @@ public final class AndroidToolchain implements BuildTools {
         if (!zip.isFile()) {
             throw new IOException("Tool archive is missing: " + name);
         }
+        makeReadOnly(zip);
         File optimized = new File(context.getCodeCacheDir(), "gupia-tools");
         if (!optimized.exists() && !optimized.mkdirs()) {
             throw new IOException("Cannot create " + optimized);
         }
         return new DexClassLoader(zip.getAbsolutePath(), optimized.getAbsolutePath(),
                 null, AndroidToolchain.class.getClassLoader());
+    }
+
+    private static void makeReadOnly(File file) throws IOException {
+        if (!file.isFile()) {
+            return;
+        }
+        if (file.setReadOnly() || !file.canWrite()) {
+            return;
+        }
+        throw new IOException("Cannot make tool archive read-only: " + file);
     }
 
     @Override
