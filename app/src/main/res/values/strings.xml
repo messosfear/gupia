@@ -42,6 +42,12 @@
     <string name="find_hint">Find</string>
     <string name="replace_hint">Replace with</string>
     <string name="build_running">Build running</string>
+    <string name="cancel_build">Cancel build</string>
+    <string name="build_cancelled">Build cancelled</string>
+    <string name="cancelling">Cancelling build…</string>
+    <string name="copy_log">Copy log</string>
+    <string name="log_copied">Build log copied</string>
+    <string name="no_build_log">No build log to copy</string>
     <string name="build_channel">Builds</string>
     <string name="install_unknown_sources">Allow Gupia to install unknown apps, then try again.</string>
     <string name="error">Error</string>

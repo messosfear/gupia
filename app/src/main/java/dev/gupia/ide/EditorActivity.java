@@ -1,5 +1,8 @@
 package dev.gupia.ide;
 
+import android.content.ClipData;
+import android.content.ClipboardManager;
+import android.content.Context;
 import android.content.Intent;
 import android.net.Uri;
 import android.os.Build;
@@ -13,10 +16,12 @@ import android.text.TextWatcher;
 import android.text.style.ForegroundColorSpan;
 import android.view.Gravity;
 import android.view.LayoutInflater;
+import android.view.Menu;
 import android.view.MenuItem;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowManager;
+import android.widget.Button;
 import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
@@ -45,6 +50,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
+import dev.gupia.ide.build.BuildCancelledException;
 import dev.gupia.ide.build.BuildEngine;
 import dev.gupia.ide.build.BuildListener;
 import dev.gupia.ide.editor.CodeEditorView;
@@ -91,6 +97,9 @@ public class EditorActivity extends AppCompatActivity {
     private boolean building;
     private boolean consoleVisible;
     private File lastApk;
+    private Button buildCancel;
+    private volatile BuildEngine activeBuild;
+    private volatile boolean cancelRequested;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -155,6 +164,9 @@ public class EditorActivity extends AppCompatActivity {
             consoleText.setText("");
         });
         findViewById(R.id.console_close).setOnClickListener(v -> hideConsole());
+        buildCancel = findViewById(R.id.console_cancel);
+        buildCancel.setOnClickListener(v -> cancelBuild());
+        findViewById(R.id.console_copy).setOnClickListener(v -> copyBuildLog());
         findViewById(R.id.find_close).setOnClickListener(v -> hideFindBar());
         findViewById(R.id.find_next).setOnClickListener(v ->
                 editor.findNext(findInput.getText().toString(), false));
@@ -191,6 +203,7 @@ public class EditorActivity extends AppCompatActivity {
         });
 
         consoleText.setText("", TextView.BufferType.SPANNABLE);
+        updateBuildControls();
         loadProject();
     }
 
@@ -202,6 +215,10 @@ public class EditorActivity extends AppCompatActivity {
         }
         if (id == R.id.action_build) {
             buildProject(false);
+            return true;
+        }
+        if (id == R.id.action_cancel_build) {
+            cancelBuild();
             return true;
         }
         if (id == R.id.action_install) {
@@ -245,6 +262,19 @@ public class EditorActivity extends AppCompatActivity {
             return true;
         }
         return false;
+    }
+
+    @Override
+    public boolean onPrepareOptionsMenu(Menu menu) {
+        MenuItem cancel = menu.findItem(R.id.action_cancel_build);
+        if (cancel != null) {
+            cancel.setVisible(building);
+        }
+        MenuItem build = menu.findItem(R.id.action_build);
+        if (build != null) {
+            build.setEnabled(!building);
+        }
+        return super.onPrepareOptionsMenu(menu);
     }
 
     private void loadProject() {
@@ -525,6 +555,7 @@ public class EditorActivity extends AppCompatActivity {
                 consolePanel.getLayoutParams();
         params.height = dp(230);
         consolePanel.setLayoutParams(params);
+        updateBuildControls();
     }
 
     private void hideConsole() {
@@ -573,7 +604,10 @@ public class EditorActivity extends AppCompatActivity {
         consoleText.setText("");
         appendConsole("> Building " + project.name);
         building = true;
+        cancelRequested = false;
+        activeBuild = null;
         buildProgress.setProgress(0);
+        updateBuildControls();
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         ((GupiaApp) getApplication()).background().execute(() -> {
             try {
@@ -586,6 +620,10 @@ public class EditorActivity extends AppCompatActivity {
                         buildProgress.setProgress(Math.min(10, percent / 10));
                     }));
                 }
+                if (cancelRequested) {
+                    runOnUiThread(this::showBuildCancelled);
+                    return;
+                }
                 SigningConfig signing;
                 try {
                     signing = KeyStoreManager.userConfig(EditorActivity.this);
@@ -595,6 +633,10 @@ public class EditorActivity extends AppCompatActivity {
                     signing = KeyStoreManager.defaultConfig(EditorActivity.this);
                 }
                 BuildEngine engine = new BuildEngine(toolchain, signing, getCacheDir());
+                activeBuild = engine;
+                if (cancelRequested) {
+                    engine.cancel();
+                }
                 engine.build(fresh, new BuildListener() {
                     @Override
                     public void onLog(String line) {
@@ -612,9 +654,7 @@ public class EditorActivity extends AppCompatActivity {
                     @Override
                     public void onSuccess(File apk, String summary) {
                         runOnUiThread(() -> {
-                            building = false;
-                            getWindow().clearFlags(
-                                    WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+                            completeBuild();
                             lastApk = apk;
                             appendConsole(summary);
                             appendConsole("APK: " + apk.getAbsolutePath());
@@ -628,26 +668,106 @@ public class EditorActivity extends AppCompatActivity {
                     @Override
                     public void onFailure(Exception error) {
                         runOnUiThread(() -> {
-                            building = false;
-                            getWindow().clearFlags(
-                                    WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-                            appendConsole("FAILED: " + error.getMessage());
-                            new MaterialAlertDialogBuilder(EditorActivity.this)
-                                    .setTitle(R.string.build_failed)
-                                    .setMessage(error.getMessage())
-                                    .setPositiveButton(R.string.ok, null)
-                                    .show();
+                            completeBuild();
+                            if (error instanceof BuildCancelledException) {
+                                reportCancelled();
+                            } else {
+                                showBuildError(error);
+                            }
                         });
                     }
                 });
             } catch (Exception e) {
                 runOnUiThread(() -> {
-                    building = false;
-                    getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-                    appendConsole("FAILED: " + e.getMessage());
+                    boolean cancelled = cancelRequested || e instanceof InterruptedException;
+                    completeBuild();
+                    if (cancelled) {
+                        reportCancelled();
+                    } else {
+                        showBuildError(e);
+                    }
                 });
             }
         });
+    }
+
+    private void cancelBuild() {
+        if (!building || cancelRequested) {
+            return;
+        }
+        cancelRequested = true;
+        BuildEngine engine = activeBuild;
+        if (engine != null) {
+            engine.cancel();
+        }
+        appendConsole(getString(R.string.cancelling));
+        updateBuildControls();
+    }
+
+    private void completeBuild() {
+        building = false;
+        activeBuild = null;
+        cancelRequested = false;
+        getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        updateBuildControls();
+    }
+
+    private void showBuildCancelled() {
+        completeBuild();
+        reportCancelled();
+    }
+
+    private void reportCancelled() {
+        appendConsole(getString(R.string.build_cancelled));
+        UiUtils.toast(this, getString(R.string.build_cancelled));
+    }
+
+    private void updateBuildControls() {
+        if (buildCancel != null) {
+            buildCancel.setVisibility(building ? View.VISIBLE : View.GONE);
+            buildCancel.setEnabled(building && !cancelRequested);
+        }
+        if (toolbar != null) {
+            MenuItem cancel = toolbar.getMenu().findItem(R.id.action_cancel_build);
+            if (cancel != null) {
+                cancel.setVisible(building);
+            }
+            MenuItem build = toolbar.getMenu().findItem(R.id.action_build);
+            if (build != null) {
+                build.setEnabled(!building);
+            }
+        }
+        invalidateOptionsMenu();
+    }
+
+    private void showBuildError(Exception error) {
+        String message = error.getMessage();
+        if (message == null || message.isEmpty()) {
+            message = error.getClass().getSimpleName();
+        }
+        appendConsole("FAILED: " + message);
+        new MaterialAlertDialogBuilder(this)
+                .setTitle(R.string.build_failed)
+                .setMessage(message)
+                .setNeutralButton(R.string.copy_log, (dialog, which) -> copyBuildLog())
+                .setPositiveButton(R.string.ok, null)
+                .show();
+    }
+
+    private void copyBuildLog() {
+        String log = consoleBuffer.toString();
+        if (log.trim().isEmpty()) {
+            UiUtils.toast(this, getString(R.string.no_build_log));
+            return;
+        }
+        ClipboardManager clipboard = (ClipboardManager) getSystemService(
+                Context.CLIPBOARD_SERVICE);
+        if (clipboard == null) {
+            UiUtils.toast(this, getString(R.string.no_build_log));
+            return;
+        }
+        clipboard.setPrimaryClip(ClipData.newPlainText("Gupia build log", log));
+        UiUtils.toast(this, getString(R.string.log_copied));
     }
 
     private void showBuildResult(File apk) {

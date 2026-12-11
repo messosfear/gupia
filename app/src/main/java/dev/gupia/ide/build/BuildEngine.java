@@ -31,6 +31,7 @@ public final class BuildEngine {
     private final SigningConfig signing;
     private final File cacheDir;
     private final AtomicBoolean cancelled = new AtomicBoolean(false);
+    private volatile Thread worker;
 
     public BuildEngine(BuildTools tools, SigningConfig signing, File cacheDir) {
         this.tools = tools;
@@ -40,9 +41,15 @@ public final class BuildEngine {
 
     public void cancel() {
         cancelled.set(true);
+        Thread running = worker;
+        if (running != null) {
+            running.interrupt();
+        }
     }
 
     public void build(Project project, BuildListener listener) {
+        worker = Thread.currentThread();
+        Thread.interrupted();
         try {
             File apk = run(project, listener);
             if (listener != null) {
@@ -54,8 +61,15 @@ public final class BuildEngine {
             }
         } catch (Exception e) {
             if (listener != null) {
-                listener.onFailure(e);
+                if (cancelled.get() || e instanceof InterruptedException) {
+                    listener.onFailure(new BuildCancelledException());
+                } else {
+                    listener.onFailure(e);
+                }
             }
+        } finally {
+            worker = null;
+            Thread.interrupted();
         }
     }
 
@@ -195,7 +209,7 @@ public final class BuildEngine {
     }
 
     private void checkCancelled() throws BuildCancelledException {
-        if (cancelled.get()) {
+        if (cancelled.get() || Thread.currentThread().isInterrupted()) {
             throw new BuildCancelledException();
         }
     }

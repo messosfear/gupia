@@ -3,6 +3,8 @@ package dev.gupia.ide.toolchain;
 import android.content.Context;
 import android.content.pm.PackageManager;
 import android.os.Build;
+import android.system.ErrnoException;
+import android.system.Os;
 
 import java.io.BufferedInputStream;
 import java.io.BufferedOutputStream;
@@ -255,10 +257,19 @@ public final class AndroidToolchain implements BuildTools {
         if (!file.isFile()) {
             return;
         }
-        if (file.setReadOnly() || !file.canWrite()) {
-            return;
+        if (file.canWrite()) {
+            file.setReadOnly();
         }
-        throw new IOException("Cannot make tool archive read-only: " + file);
+        if (file.canWrite()) {
+            try {
+                Os.chmod(file.getAbsolutePath(), 0444);
+            } catch (ErrnoException e) {
+                throw new IOException("Cannot make tool archive read-only: " + file, e);
+            }
+        }
+        if (file.canWrite()) {
+            throw new IOException("Cannot make tool archive read-only: " + file);
+        }
     }
 
     @Override

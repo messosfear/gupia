@@ -15,6 +15,11 @@
         app:showAsAction="always" />
 
     <item
+        android:id="@+id/action_cancel_build"
+        android:title="@string/cancel_build"
+        app:showAsAction="ifRoom" />
+
+    <item
         android:id="@+id/action_install"
         android:icon="@drawable/ic_install"
         android:title="@string/install"
