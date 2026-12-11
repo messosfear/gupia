@@ -1,0 +1,294 @@
+package dev.gupia.ide;
+
+import android.Manifest;
+import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Bundle;
+import android.os.Environment;
+import android.provider.Settings;
+import android.view.View;
+import android.widget.ArrayAdapter;
+import android.widget.SeekBar;
+import android.widget.Spinner;
+import android.widget.TextView;
+
+import androidx.activity.result.ActivityResultLauncher;
+import androidx.activity.result.contract.ActivityResultContracts;
+import androidx.appcompat.app.AlertDialog;
+import androidx.appcompat.app.AppCompatActivity;
+import androidx.core.content.ContextCompat;
+
+import com.google.android.material.appbar.MaterialToolbar;
+import com.google.android.material.dialog.MaterialAlertDialogBuilder;
+import com.google.android.material.materialswitch.MaterialSwitch;
+import com.google.android.material.textfield.TextInputEditText;
+
+import java.io.File;
+
+import dev.gupia.ide.toolchain.AndroidToolchain;
+import dev.gupia.ide.toolchain.KeyStoreManager;
+import dev.gupia.ide.util.Prefs;
+import dev.gupia.ide.util.SafUtils;
+import dev.gupia.ide.util.UiUtils;
+
+public class SettingsActivity extends AppCompatActivity {
+
+    private TextView workspaceValue;
+    private TextView sdkValue;
+    private TextView toolchainStatus;
+    private TextView keystoreValue;
+    private TextView fontSizeValue;
+    private SeekBar fontSize;
+    private MaterialSwitch autoSave;
+    private MaterialSwitch lineNumbers;
+    private Spinner javaLevel;
+    private TextInputEditText storePassword;
+    private TextInputEditText keyAlias;
+    private TextInputEditText keyPassword;
+    private File pendingKeystore;
+    private AlertDialog progressDialog;
+
+    private final ActivityResultLauncher<Uri> workspacePicker = registerForActivityResult(
+            new ActivityResultContracts.OpenDocumentTree(), uri -> {
+                if (uri == null) {
+                    return;
+                }
+                File dir = SafUtils.treeToFile(uri);
+                if (dir == null) {
+                    UiUtils.toast(this, "Choose a folder on internal storage");
+                    return;
+                }
+                if (!dir.exists() && !dir.mkdirs()) {
+                    UiUtils.toast(this, "Cannot write to " + dir);
+                    return;
+                }
+                Prefs.setWorkspace(this, dir);
+                updateValues();
+            });
+
+    private final ActivityResultLauncher<Uri> sdkPicker = registerForActivityResult(
+            new ActivityResultContracts.OpenDocumentTree(), uri -> {
+                if (uri == null) {
+                    return;
+                }
+                File dir = SafUtils.treeToFile(uri);
+                if (dir == null) {
+                    UiUtils.toast(this, "Choose a folder on internal storage");
+                    return;
+                }
+                Prefs.setSdkDir(this, dir);
+                updateValues();
+            });
+
+    private final ActivityResultLauncher<String[]> keystorePicker = registerForActivityResult(
+            new ActivityResultContracts.OpenDocument(), uri -> {
+                if (uri == null) {
+                    return;
+                }
+                try {
+                    String name = uri.getLastPathSegment();
+                    if (name == null) {
+                        name = "keystore.p12";
+                    }
+                    if (name.contains("/")) {
+                        name = name.substring(name.lastIndexOf('/') + 1);
+                    }
+                    File target = new File(getFilesDir(), "keys/" + name);
+                    SafUtils.copyUri(this, uri, target);
+                    pendingKeystore = target;
+                    keystoreValue.setText(target.getAbsolutePath());
+                } catch (Exception e) {
+                    UiUtils.toast(this, "Cannot read keystore: " + e.getMessage());
+                }
+            });
+
+    private final ActivityResultLauncher<String> storagePermission = registerForActivityResult(
+            new ActivityResultContracts.RequestPermission(), granted -> updateValues());
+
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        setContentView(R.layout.activity_settings);
+        MaterialToolbar toolbar = findViewById(R.id.toolbar);
+        toolbar.setNavigationOnClickListener(v -> finish());
+
+        workspaceValue = findViewById(R.id.workspace_value);
+        sdkValue = findViewById(R.id.sdk_value);
+        toolchainStatus = findViewById(R.id.toolchain_status);
+        keystoreValue = findViewById(R.id.keystore_value);
+        fontSizeValue = findViewById(R.id.font_size_value);
+        fontSize = findViewById(R.id.font_size);
+        autoSave = findViewById(R.id.auto_save);
+        lineNumbers = findViewById(R.id.line_numbers);
+        javaLevel = findViewById(R.id.java_level);
+        storePassword = findViewById(R.id.store_password);
+        keyAlias = findViewById(R.id.key_alias);
+        keyPassword = findViewById(R.id.key_password);
+
+        findViewById(R.id.choose_workspace).setOnClickListener(v -> workspacePicker.launch(null));
+        findViewById(R.id.storage_permission).setOnClickListener(v -> requestStorage());
+        findViewById(R.id.choose_sdk).setOnClickListener(v -> sdkPicker.launch(null));
+        findViewById(R.id.clear_sdk).setOnClickListener(v -> {
+            Prefs.setSdkDir(this, null);
+            updateValues();
+        });
+        findViewById(R.id.choose_keystore).setOnClickListener(v -> keystorePicker.launch(
+                new String[]{"application/x-pkcs12", "application/octet-stream", "*/*"}));
+        findViewById(R.id.use_debug_key).setOnClickListener(v -> {
+            KeyStoreManager.clearUserKeystore(this);
+            pendingKeystore = null;
+            keystoreValue.setText("Generated debug key (not for Play Store)");
+            storePassword.setText("");
+            keyAlias.setText("");
+            keyPassword.setText("");
+        });
+        findViewById(R.id.install_toolchain).setOnClickListener(v -> installToolchain());
+        findViewById(R.id.save_signing).setOnClickListener(v -> saveSigning());
+
+        ArrayAdapter<String> levels = new ArrayAdapter<>(this,
+                android.R.layout.simple_spinner_dropdown_item,
+                new String[]{"Java 7 (bundled ECJ limit)"});
+        javaLevel.setAdapter(levels);
+        javaLevel.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener() {
+            @Override
+            public void onItemSelected(android.widget.AdapterView<?> parent, View view,
+                                       int position, long id) {
+                Prefs.setJavaLevel(SettingsActivity.this, 7);
+            }
+
+            @Override
+            public void onNothingSelected(android.widget.AdapterView<?> parent) {
+            }
+        });
+
+        fontSize.setMax(16);
+        fontSize.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override
+            public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
+                int size = 9 + progress;
+                fontSizeValue.setText(size + " sp");
+                if (fromUser) {
+                    Prefs.setFontSize(SettingsActivity.this, size);
+                }
+            }
+
+            @Override
+            public void onStartTrackingTouch(SeekBar seekBar) {
+            }
+
+            @Override
+            public void onStopTrackingTouch(SeekBar seekBar) {
+            }
+        });
+        autoSave.setOnCheckedChangeListener((buttonView, isChecked) ->
+                Prefs.setAutoSave(this, isChecked));
+        lineNumbers.setOnCheckedChangeListener((buttonView, isChecked) ->
+                Prefs.setLineNumbers(this, isChecked));
+
+        updateValues();
+    }
+
+    private void updateValues() {
+        workspaceValue.setText(Prefs.workspace(this).getAbsolutePath());
+        File sdk = Prefs.sdkDir(this);
+        sdkValue.setText(sdk == null ? "Bundled android.jar"
+                : sdk.getAbsolutePath());
+        AndroidToolchain toolchain = ((GupiaApp) getApplication()).toolchain();
+        toolchainStatus.setText(toolchain.status());
+        String keystore = Prefs.keystorePath(this);
+        if (pendingKeystore != null) {
+            keystoreValue.setText(pendingKeystore.getAbsolutePath());
+        } else {
+            keystoreValue.setText(keystore == null || keystore.isEmpty()
+                    ? "Generated debug key (not for Play Store)" : keystore);
+        }
+        int size = Prefs.fontSize(this);
+        fontSize.setProgress(size - 9);
+        fontSizeValue.setText(size + " sp");
+        autoSave.setChecked(Prefs.autoSave(this));
+        lineNumbers.setChecked(Prefs.lineNumbers(this));
+        javaLevel.setSelection(Prefs.javaLevel(this) >= 8 ? 1 : 0);
+        keyAlias.setText(Prefs.keyAlias(this));
+    }
+
+    private void saveSigning() {
+        String path = pendingKeystore != null ? pendingKeystore.getAbsolutePath()
+                : Prefs.keystorePath(this);
+        String storePass = text(storePassword);
+        String alias = text(keyAlias);
+        String keyPass = text(keyPassword);
+        if (path == null || path.isEmpty()) {
+            KeyStoreManager.clearUserKeystore(this);
+            UiUtils.toast(this, "Using the generated debug key");
+            return;
+        }
+        if (storePass.isEmpty()) {
+            UiUtils.toast(this, "Enter the keystore password");
+            return;
+        }
+        if (keyPass.isEmpty()) {
+            keyPass = storePass;
+        }
+        try {
+            KeyStoreManager.load(new File(path), storePass, alias, keyPass);
+            KeyStoreManager.rememberUserKeystore(this, path, storePass, alias, keyPass);
+            pendingKeystore = null;
+            UiUtils.toast(this, "Signing settings saved");
+        } catch (Exception e) {
+            UiUtils.toast(this, "Cannot open keystore: " + e.getMessage());
+        }
+    }
+
+    private String text(TextInputEditText input) {
+        return input.getText() == null ? "" : input.getText().toString();
+    }
+
+    private void installToolchain() {
+        progressDialog = new MaterialAlertDialogBuilder(this)
+                .setTitle("Installing toolchain")
+                .setMessage("Extracting aapt, android.jar, ECJ and dx…")
+                .setCancelable(false)
+                .create();
+        progressDialog.show();
+        ((GupiaApp) getApplication()).background().execute(() -> {
+            try {
+                ((GupiaApp) getApplication()).toolchain().installIfNeeded(
+                        (message, percent) -> runOnUiThread(() ->
+                                progressDialog.setMessage(message + " (" + percent + "%)")));
+                runOnUiThread(() -> {
+                    dismissProgress();
+                    updateValues();
+                    UiUtils.toast(this, "Toolchain installed");
+                });
+            } catch (Exception e) {
+                runOnUiThread(() -> {
+                    dismissProgress();
+                    updateValues();
+                    UiUtils.toast(this, "Install failed: " + e.getMessage());
+                });
+            }
+        });
+    }
+
+    private void requestStorage() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            try {
+                startActivity(new Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                        Uri.parse("package:" + getPackageName())));
+            } catch (Exception e) {
+                startActivity(new Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION));
+            }
+        } else {
+            storagePermission.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE);
+        }
+    }
+
+    private void dismissProgress() {
+        if (progressDialog != null && progressDialog.isShowing()) {
+            progressDialog.dismiss();
+        }
+        progressDialog = null;
+    }
+}

@@ -1,0 +1,102 @@
+name: Emulator UI check
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [on-device-android-ide]
+    paths: ['.github/workflows/emulator.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  emulator:
+    name: Run Gupia in an Android emulator
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: 'platforms;android-35 build-tools;35.0.0 platform-tools'
+
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          ls -l /dev/kvm
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Build debug APK
+        run: ./gradlew --no-daemon :app:assembleDebug
+
+      - name: Upload built APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: gupia-emulator-debug-apk
+          path: app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Run emulator and capture screenshots
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          script: |
+            set -eux
+            mkdir -p "$GITHUB_WORKSPACE/screenshots"
+
+            adb install -r app/build/outputs/apk/debug/app-debug.apk
+            adb shell appops set dev.gupia.ide MANAGE_EXTERNAL_STORAGE allow || true
+            adb shell am start -W -n dev.gupia.ide/.MainActivity
+            sleep 4
+            adb exec-out screencap -p > "$GITHUB_WORKSPACE/screenshots/01-main.png"
+
+
+            python3 "$GITHUB_WORKSPACE/scripts/emulator_tap_text.py" "New project"
+            sleep 2
+            adb exec-out screencap -p > "$GITHUB_WORKSPACE/screenshots/02-new-project-dialog.png"
+            python3 "$GITHUB_WORKSPACE/scripts/emulator_tap_text.py" "Create"
+            sleep 6
+            adb exec-out screencap -p > "$GITHUB_WORKSPACE/screenshots/03-editor.png"
+
+            # Tap a source line and type a marker to check cursor/text alignment.
+            adb shell input tap 420 500
+            sleep 1
+            adb shell input text "X"
+            sleep 2
+            adb exec-out screencap -p > "$GITHUB_WORKSPACE/screenshots/04-typing.png"
+
+            # Long-press a word in the generated source to show the edit action mode.
+            adb shell input swipe 300 650 300 650 1200 || true
+            sleep 2
+            adb exec-out screencap -p > "$GITHUB_WORKSPACE/screenshots/05-long-press.png"
+
+            adb shell dumpsys window | grep -E 'mCurrentFocus|mFocusedApp' || true
+
+      - name: Upload screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: gupia-emulator-screenshots
+          path: screenshots/*.png
+          if-no-files-found: warn
+          retention-days: 30

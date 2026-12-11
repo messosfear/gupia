@@ -1,0 +1,67 @@
+<?xml version="1.0" encoding="utf-8"?>
+<menu xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto">
+
+    <item
+        android:id="@+id/action_save"
+        android:icon="@drawable/ic_save"
+        android:title="@string/save"
+        app:showAsAction="always" />
+
+    <item
+        android:id="@+id/action_build"
+        android:icon="@drawable/ic_build"
+        android:title="@string/build"
+        app:showAsAction="always" />
+
+    <item
+        android:id="@+id/action_cancel_build"
+        android:title="@string/cancel_build"
+        app:showAsAction="ifRoom" />
+
+    <item
+        android:id="@+id/action_install"
+        android:icon="@drawable/ic_install"
+        android:title="@string/install"
+        app:showAsAction="always" />
+
+    <item
+        android:id="@+id/action_find"
+        android:title="@string/find"
+        app:showAsAction="ifRoom" />
+
+    <item
+        android:id="@+id/action_undo"
+        android:title="Undo"
+        app:showAsAction="never" />
+
+    <item
+        android:id="@+id/action_redo"
+        android:title="Redo"
+        app:showAsAction="never" />
+
+    <item
+        android:id="@+id/action_goto"
+        android:title="Go to line"
+        app:showAsAction="never" />
+
+    <item
+        android:id="@+id/action_add_library"
+        android:title="Add library project"
+        app:showAsAction="never" />
+
+    <item
+        android:id="@+id/action_reindex"
+        android:title="Reindex project"
+        app:showAsAction="never" />
+
+    <item
+        android:id="@+id/action_settings"
+        android:title="@string/settings"
+        app:showAsAction="never" />
+
+    <item
+        android:id="@+id/action_about"
+        android:title="About"
+        app:showAsAction="never" />
+</menu>

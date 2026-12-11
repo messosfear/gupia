@@ -1,0 +1,91 @@
+package dev.gupia.ide.project;
+
+import org.junit.Rule;
+import org.junit.Test;
+import org.junit.rules.TemporaryFolder;
+
+import java.io.File;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertTrue;
+
+public class ProjectLoaderTest {
+
+    @Rule
+    public TemporaryFolder temporaryFolder = new TemporaryFolder();
+
+    @Test
+    public void createsAndLoadsGradleProject() throws Exception {
+        File workspace = temporaryFolder.newFolder("workspace");
+        Project created = ProjectCreator.create(workspace, "GradleApp", "com.example.gradleapp",
+                ProjectType.GRADLE);
+
+        assertEquals(ProjectType.GRADLE, created.type);
+        assertEquals("com.example.gradleapp", created.packageName);
+        assertTrue(created.manifest.isFile());
+        assertTrue(new File(created.root, "app/src/main/java/com/example/gradleapp/MainActivity.java")
+                .isFile());
+
+        Project loaded = ProjectLoader.load(created.root);
+        assertEquals(ProjectType.GRADLE, loaded.type);
+        assertEquals("com.example.gradleapp", loaded.packageName);
+        assertEquals(35, loaded.compileSdk);
+        assertEquals(24, loaded.minSdk);
+        assertTrue(loaded.sourceDirs.contains(
+                new File(created.root, "app/src/main/java")));
+    }
+
+    @Test
+    public void createsAndLoadsEclipseProjectWithManifestPackage() throws Exception {
+        File workspace = temporaryFolder.newFolder("workspace");
+        Project created = ProjectCreator.create(workspace, "EclipseApp", "com.example.eclipseapp",
+                ProjectType.ECLIPSE);
+
+        assertEquals(ProjectType.ECLIPSE, created.type);
+        assertEquals("com.example.eclipseapp", created.packageName);
+        assertTrue(created.manifest.isFile());
+        assertTrue(new File(created.root, "src/com/example/eclipseapp/MainActivity.java").isFile());
+
+        Project loaded = ProjectLoader.load(created.root);
+        assertEquals(ProjectType.ECLIPSE, loaded.type);
+        assertEquals("com.example.eclipseapp", loaded.packageName);
+        assertEquals(35, loaded.compileSdk);
+        assertEquals(24, loaded.minSdk);
+    }
+
+    @Test
+    public void loadsAdtLibraryReferencesFromProjectProperties() throws Exception {
+        File workspace = temporaryFolder.newFolder("workspace");
+        Project app = ProjectCreator.create(workspace, "App", "com.example.app",
+                ProjectType.ECLIPSE);
+        Project library = ProjectCreator.create(workspace, "Lib", "com.example.lib",
+                ProjectType.ECLIPSE);
+
+        ProjectLoader.addLibraryReference(app.root, library.root);
+        Project loaded = ProjectLoader.load(app.root);
+
+        assertEquals(1, loaded.libraryProjects.size());
+        assertTrue(loaded.sourceDirs.contains(new File(library.root, "src")));
+        assertTrue(loaded.resDirs.contains(new File(library.root, "res")));
+        assertTrue(loaded.libraryManifests.contains(library.manifest));
+        assertTrue(loaded.extraRPackages.contains("com.example.lib"));
+    }
+
+
+    @Test
+    public void resolvesRelativeAdtLibraryReferences() throws Exception {
+        File workspace = temporaryFolder.newFolder("workspace-relative");
+        Project app = ProjectCreator.create(workspace, "RelativeApp", "com.example.relative",
+                ProjectType.ECLIPSE);
+        Project library = ProjectCreator.create(workspace, "RelativeLib", "com.example.relative.lib",
+                ProjectType.ECLIPSE);
+        dev.gupia.ide.util.FileUtils.writeText(new File(app.root, "project.properties"),
+                "target=android-35\nandroid.library.reference.1=../RelativeLib\n");
+
+        Project loaded = ProjectLoader.load(app.root);
+
+        assertEquals(1, loaded.libraryProjects.size());
+        assertTrue(loaded.sourceDirs.contains(new File(library.root, "src")));
+    }
+
+}
