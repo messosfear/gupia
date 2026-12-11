@@ -62,30 +62,11 @@ jobs:
             sleep 4
             adb exec-out screencap -p > "$GITHUB_WORKSPACE/screenshots/01-main.png"
 
-            cat > /tmp/tap_text.py <<'PY'
-            import re
-            import subprocess
-            import sys
 
-            subprocess.run(["adb", "shell", "uiautomator", "dump", "/sdcard/ui.xml"], check=True)
-            subprocess.run(["adb", "pull", "/sdcard/ui.xml", "/tmp/ui.xml"], check=True)
-            xml = open("/tmp/ui.xml", encoding="utf-8").read()
-            target = sys.argv[1]
-            match = re.search(r'text="' + re.escape(target) + r'"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', xml)
-            if not match:
-                print("Could not find text:", target)
-                print(xml[:4000])
-                sys.exit(1)
-            x1, y1, x2, y2 = map(int, match.groups())
-            x, y = (x1 + x2) // 2, (y1 + y2) // 2
-            print("Tapping", target, "at", x, y)
-            subprocess.run(["adb", "shell", "input", "tap", str(x), str(y)], check=True)
-            PY
-
-            python3 /tmp/tap_text.py "New project"
+            python3 "$GITHUB_WORKSPACE/scripts/emulator_tap_text.py" "New project"
             sleep 1
             adb exec-out screencap -p > "$GITHUB_WORKSPACE/screenshots/02-new-project-dialog.png"
-            python3 /tmp/tap_text.py "Create"
+            python3 "$GITHUB_WORKSPACE/scripts/emulator_tap_text.py" "Create"
             sleep 6
             adb exec-out screencap -p > "$GITHUB_WORKSPACE/screenshots/03-editor.png"
 
