@@ -9,11 +9,13 @@ import android.system.Os;
 import java.io.BufferedInputStream;
 import java.io.BufferedOutputStream;
 import java.io.File;
+import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
+import java.net.MalformedURLException;
 import java.net.URL;
 import java.util.Locale;
 import java.util.zip.ZipEntry;
@@ -35,6 +37,7 @@ public final class AndroidToolchain implements BuildTools {
 
     private static final String ASSET_ANDROID_JAR = "sdk/android.jar";
     private static final String ASSET_ECJ = "tools/ecj-tool.zip";
+    private static final String ASSET_ECJ_RESOURCES = "tools/ecj-resources.zip";
     private static final String ASSET_DX = "tools/dx-tool.zip";
     private static final String ASSET_LAMBDA_STUBS = "tools/core-lambda-stubs.jar";
 
@@ -59,6 +62,7 @@ public final class AndroidToolchain implements BuildTools {
     public boolean isReady() {
         return aaptOrNull() != null && findAndroidJar(35) != null
                 && new File(toolsDir(), "ecj-tool.zip").isFile()
+                && ecjResourcesReady()
                 && new File(toolsDir(), "dx-tool.zip").isFile();
     }
 
@@ -71,6 +75,9 @@ public final class AndroidToolchain implements BuildTools {
         }
         if (!new File(toolsDir(), "ecj-tool.zip").isFile()) {
             return "Java compiler is not installed";
+        }
+        if (!ecjResourcesReady()) {
+            return "Java compiler resources are not installed";
         }
         if (!new File(toolsDir(), "dx-tool.zip").isFile()) {
             return "DEX compiler is not installed";
@@ -109,6 +116,7 @@ public final class AndroidToolchain implements BuildTools {
             copyAsset(ASSET_ECJ, ecjZip);
         }
         makeReadOnly(ecjZip);
+        installEcjResources(tools);
         if (progress != null) {
             progress.onProgress("Preparing DEX compiler", 70);
         }
@@ -228,15 +236,21 @@ public final class AndroidToolchain implements BuildTools {
 
     @Override
     public ClassLoader ecjClassLoader() throws IOException {
-        return dexLoader("ecj-tool.zip");
+        if (!ecjResourcesReady()) {
+            installIfNeeded();
+        }
+        if (!ecjResourcesReady()) {
+            throw new IOException("Java compiler resources are missing");
+        }
+        return dexLoader("ecj-tool.zip", ecjResourcesDir());
     }
 
     @Override
     public ClassLoader dxClassLoader() throws IOException {
-        return dexLoader("dx-tool.zip");
+        return dexLoader("dx-tool.zip", null);
     }
 
-    private ClassLoader dexLoader(String name) throws IOException {
+    private ClassLoader dexLoader(String name, File resourcesDir) throws IOException {
         File zip = new File(toolsDir(), name);
         if (!zip.isFile()) {
             installIfNeeded();
@@ -249,8 +263,111 @@ public final class AndroidToolchain implements BuildTools {
         if (!optimized.exists() && !optimized.mkdirs()) {
             throw new IOException("Cannot create " + optimized);
         }
+        if (resourcesDir != null) {
+            return new ResourceDexClassLoader(zip.getAbsolutePath(), optimized.getAbsolutePath(),
+                    null, AndroidToolchain.class.getClassLoader(), resourcesDir);
+        }
         return new DexClassLoader(zip.getAbsolutePath(), optimized.getAbsolutePath(),
                 null, AndroidToolchain.class.getClassLoader());
+    }
+
+    private File ecjResourcesDir() {
+        return new File(toolsDir(), "ecj-resources");
+    }
+
+    private boolean ecjResourcesReady() {
+        File dir = ecjResourcesDir();
+        return new File(dir, "org/eclipse/jdt/internal/compiler/batch/messages.properties").isFile()
+                && new File(dir, "org/eclipse/jdt/internal/compiler/messages.properties").isFile()
+                && new File(dir, "org/eclipse/jdt/internal/compiler/problem/messages.properties").isFile();
+    }
+
+    private void installEcjResources(File tools) throws IOException {
+        if (ecjResourcesReady()) {
+            return;
+        }
+        File zip = new File(tools, "ecj-resources.zip");
+        if (!zip.isFile() && assetExists(ASSET_ECJ_RESOURCES)) {
+            copyAsset(ASSET_ECJ_RESOURCES, zip);
+        }
+        if (!zip.isFile()) {
+            throw new IOException("Java compiler resources are not bundled");
+        }
+        File destination = ecjResourcesDir();
+        if (destination.exists()) {
+            FileUtils.deleteRecursive(destination);
+        }
+        if (!destination.mkdirs()) {
+            throw new IOException("Cannot create " + destination);
+        }
+        extractZip(zip, destination);
+    }
+
+    private void extractZip(File zip, File destination) throws IOException {
+        String root = destination.getCanonicalPath() + File.separator;
+        try (ZipInputStream in = new ZipInputStream(new BufferedInputStream(
+                new FileInputStream(zip)))) {
+            ZipEntry entry;
+            while ((entry = in.getNextEntry()) != null) {
+                File out = new File(destination, entry.getName());
+                String path = out.getCanonicalPath();
+                if (!path.startsWith(root)) {
+                    throw new IOException("Invalid archive entry: " + entry.getName());
+                }
+                if (entry.isDirectory()) {
+                    if (!out.exists() && !out.mkdirs()) {
+                        throw new IOException("Cannot create " + out);
+                    }
+                    continue;
+                }
+                File parent = out.getParentFile();
+                if (parent != null && !parent.exists() && !parent.mkdirs()) {
+                    throw new IOException("Cannot create " + parent);
+                }
+                try (OutputStream output = new BufferedOutputStream(new FileOutputStream(out))) {
+                    FileUtils.copy(in, output);
+                }
+            }
+        }
+    }
+
+    private static final class ResourceDexClassLoader extends DexClassLoader {
+        private final File resourcesDir;
+
+        ResourceDexClassLoader(String dexPath, String optimizedDirectory,
+                               String librarySearchPath, ClassLoader parent, File resourcesDir) {
+            super(dexPath, optimizedDirectory, librarySearchPath, parent);
+            this.resourcesDir = resourcesDir;
+        }
+
+        private File resource(String name) {
+            File file = new File(resourcesDir, name);
+            return file.isFile() ? file : null;
+        }
+
+        @Override
+        public URL getResource(String name) {
+            File file = resource(name);
+            if (file != null) {
+                try {
+                    return file.toURI().toURL();
+                } catch (MalformedURLException ignored) {
+                }
+            }
+            return super.getResource(name);
+        }
+
+        @Override
+        public InputStream getResourceAsStream(String name) {
+            File file = resource(name);
+            if (file != null) {
+                try {
+                    return new FileInputStream(file);
+                } catch (IOException ignored) {
+                }
+            }
+            return super.getResourceAsStream(name);
+        }
     }
 
     private static void makeReadOnly(File file) throws IOException {
