@@ -1,0 +1,222 @@
+package dev.gupia.ide.build;
+
+import java.io.File;
+import java.io.IOException;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.atomic.AtomicBoolean;
+
+import dev.gupia.ide.project.DependencyResolver;
+import dev.gupia.ide.project.Project;
+import dev.gupia.ide.toolchain.Aapt;
+import dev.gupia.ide.toolchain.ApkPackager;
+import dev.gupia.ide.toolchain.ApkSigner;
+import dev.gupia.ide.toolchain.BuildTools;
+import dev.gupia.ide.toolchain.DxDexer;
+import dev.gupia.ide.toolchain.EcjCompiler;
+import dev.gupia.ide.toolchain.LineConsumer;
+import dev.gupia.ide.toolchain.SigningConfig;
+import dev.gupia.ide.toolchain.ToolException;
+import dev.gupia.ide.toolchain.ZipAligner;
+import dev.gupia.ide.util.FileUtils;
+
+/**
+ * End-to-end APK build: resources, Java, dex, package, align, sign. Every step
+ * is the same command line tool that a desktop build uses, just executed on the
+ * device.
+ */
+public final class BuildEngine {
+
+    private final BuildTools tools;
+    private final SigningConfig signing;
+    private final File cacheDir;
+    private final AtomicBoolean cancelled = new AtomicBoolean(false);
+
+    public BuildEngine(BuildTools tools, SigningConfig signing, File cacheDir) {
+        this.tools = tools;
+        this.signing = signing;
+        this.cacheDir = cacheDir;
+    }
+
+    public void cancel() {
+        cancelled.set(true);
+    }
+
+    public void build(Project project, BuildListener listener) {
+        try {
+            File apk = run(project, listener);
+            if (listener != null) {
+                listener.onSuccess(apk, "Built " + FileUtils.humanSize(apk.length()));
+            }
+        } catch (BuildCancelledException e) {
+            if (listener != null) {
+                listener.onFailure(e);
+            }
+        } catch (Exception e) {
+            if (listener != null) {
+                listener.onFailure(e);
+            }
+        }
+    }
+
+    private File run(Project project, BuildListener listener)
+            throws Exception {
+        LineConsumer logger = listener == null ? line -> { } : listener::onLog;
+        List<String> validation = project.validate();
+        if (!validation.isEmpty()) {
+            throw new ToolException(validation.get(0));
+        }
+        step(listener, "Preparing", 2);
+        log(logger, "Project: " + project.name + " (" + project.type.label + ")");
+        log(logger, "Package: " + project.packageName + "  minSdk " + project.minSdk
+                + "  targetSdk " + project.targetSdk);
+        checkCancelled();
+
+        File buildDir = project.buildDir();
+        if (buildDir.exists()) {
+            FileUtils.deleteRecursive(buildDir);
+        }
+        mkdirs(buildDir);
+        File genDir = new File(buildDir, "gen");
+        File classesDir = new File(buildDir, "classes");
+        File dexDir = new File(buildDir, "dex");
+        File assetsDir = new File(buildDir, "merged-assets");
+        File resourcesAp = new File(buildDir, "resources.ap_");
+        mkdirs(genDir, classesDir, dexDir, assetsDir);
+
+        step(listener, "Resolving dependencies", 5);
+        DependencyResolver resolver = new DependencyResolver(cacheDir, logger);
+        resolver.resolve(project, buildDir);
+        checkCancelled();
+        if (project.manifest == null || !project.manifest.isFile()) {
+            throw new ToolException("AndroidManifest.xml not found");
+        }
+
+        step(listener, "Merging assets", 10);
+        mergeAssets(project, assetsDir, logger);
+        checkCancelled();
+
+        step(listener, "Compiling resources", 18);
+        log(logger, "aapt: " + project.allResDirs().size() + " resource folders");
+        Aapt.packageResources(tools, project, genDir, resourcesAp, assetsDir, logger);
+        checkCancelled();
+
+        List<File> sources = collectSources(project, genDir);
+        if (sources.isEmpty()) {
+            throw new ToolException("No Java source files found");
+        }
+        int level = Math.min(project.javaLevel, 7);
+        if (project.javaLevel > 7) {
+            log(logger, "Note: compiling with Java 7 source level. The bundled ECJ "
+                    + "and dx do not support Java 8.");
+        }
+        step(listener, "Compiling Java", 35);
+        log(logger, "ecj: " + sources.size() + " source files");
+        boolean ok = EcjCompiler.compile(tools.ecjClassLoader(), tools.androidJar(project.compileSdk),
+                tools.lambdaStubs(), project.allJars(), sources, classesDir, level, logger);
+        if (!ok) {
+            throw new ToolException("Java compilation failed. See the output above.");
+        }
+        checkCancelled();
+
+        step(listener, "Dexing", 60);
+        List<File> dexInputs = new ArrayList<>();
+        dexInputs.add(classesDir);
+        dexInputs.addAll(project.allJars());
+        List<File> dexFiles = DxDexer.dex(tools.dxClassLoader(), dexInputs, dexDir,
+                project.minSdk, logger);
+        log(logger, "dx: " + dexFiles.size() + " dex file(s)");
+        checkCancelled();
+
+        step(listener, "Packaging", 75);
+        File unsigned = new File(buildDir, "unsigned.apk");
+        ApkPackager.packageApk(project, resourcesAp, dexFiles, unsigned, logger);
+        checkCancelled();
+
+        step(listener, "Aligning", 85);
+        File aligned = new File(buildDir, "aligned.apk");
+        ZipAligner.align(tools, unsigned, aligned, logger);
+        checkCancelled();
+
+        step(listener, "Signing", 92);
+        File signed = new File(buildDir, "signed.apk");
+        ApkSigner.sign(aligned, signed, signing, logger);
+        checkCancelled();
+
+        File output = project.apkOutput();
+        mkdirs(output.getParentFile());
+        FileUtils.copyFile(signed, output);
+        step(listener, "Done", 100);
+        log(logger, "APK: " + output.getAbsolutePath());
+        return output;
+    }
+
+    private List<File> collectSources(Project project, File genDir) {
+        List<File> sources = new ArrayList<>();
+        for (File dir : project.sourceDirs) {
+            if (dir.isDirectory()) {
+                sources.addAll(FileUtils.find(dir, ".java", 20000));
+            }
+        }
+        if (genDir.isDirectory()) {
+            sources.addAll(FileUtils.find(genDir, ".java", 2000));
+        }
+        return sources;
+    }
+
+    private void mergeAssets(Project project, File out, LineConsumer log) throws IOException {
+        if (out.exists()) {
+            FileUtils.deleteRecursive(out);
+        }
+        mkdirs(out);
+        for (File dir : project.allAssetDirs()) {
+            if (dir != null && dir.isDirectory()) {
+                copyTree(dir, out, log);
+            }
+        }
+    }
+
+    private void copyTree(File from, File to, LineConsumer log) throws IOException {
+        File[] children = from.listFiles();
+        if (children == null) {
+            return;
+        }
+        for (File child : children) {
+            File destination = new File(to, child.getName());
+            if (child.isDirectory()) {
+                if (!destination.exists() && !destination.mkdirs()) {
+                    throw new IOException("Cannot create " + destination);
+                }
+                copyTree(child, destination, log);
+            } else if (!destination.exists()) {
+                FileUtils.copyFile(child, destination);
+            }
+        }
+    }
+
+    private void checkCancelled() throws BuildCancelledException {
+        if (cancelled.get()) {
+            throw new BuildCancelledException();
+        }
+    }
+
+    private void step(BuildListener listener, String name, int percent) {
+        if (listener != null) {
+            listener.onStep(name, percent);
+        }
+    }
+
+    private void log(LineConsumer logger, String line) {
+        if (logger != null) {
+            logger.line(line);
+        }
+    }
+
+    private void mkdirs(File... dirs) throws IOException {
+        for (File dir : dirs) {
+            if (dir != null && !dir.exists() && !dir.mkdirs()) {
+                throw new IOException("Cannot create " + dir);
+            }
+        }
+    }
+}
