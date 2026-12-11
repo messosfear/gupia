@@ -40,7 +40,7 @@ public final class AndroidToolchain implements BuildTools {
     private static final String ASSET_ECJ_RESOURCES = "tools/ecj-resources.zip";
     private static final String ASSET_DX = "tools/dx-tool.zip";
     private static final String ASSET_LAMBDA_STUBS = "tools/core-lambda-stubs.jar";
-    private static final String ECJ_RESOURCES_VERSION = "3.27.0";
+    private static final String ECJ_RESOURCES_VERSION = "3.7.2";
     private static final String ECJ_RESOURCES_MARKER = "ecj-resources.version";
 
     private final Context context;
@@ -283,7 +283,6 @@ public final class AndroidToolchain implements BuildTools {
                 || !new File(dir, "org/eclipse/jdt/internal/compiler/messages.properties").isFile()
                 || !new File(dir, "org/eclipse/jdt/internal/compiler/problem/messages.properties").isFile()
                 || !new File(dir, "org/eclipse/jdt/internal/compiler/parser/parser1.rsc").isFile()
-                || !new File(dir, "org/eclipse/jdt/internal/compiler/parser/readableNames.props").isFile()
                 || !new File(dir, "org/eclipse/jdt/internal/compiler/parser/readableNames.properties").isFile()) {
             return false;
         }
