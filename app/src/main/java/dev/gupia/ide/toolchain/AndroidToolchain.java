@@ -279,7 +279,9 @@ public final class AndroidToolchain implements BuildTools {
         File dir = ecjResourcesDir();
         return new File(dir, "org/eclipse/jdt/internal/compiler/batch/messages.properties").isFile()
                 && new File(dir, "org/eclipse/jdt/internal/compiler/messages.properties").isFile()
-                && new File(dir, "org/eclipse/jdt/internal/compiler/problem/messages.properties").isFile();
+                && new File(dir, "org/eclipse/jdt/internal/compiler/problem/messages.properties").isFile()
+                && new File(dir, "org/eclipse/jdt/internal/compiler/parser/parser1.rsc").isFile()
+                && new File(dir, "org/eclipse/jdt/internal/compiler/parser/readableNames.props").isFile();
     }
 
     private void installEcjResources(File tools) throws IOException {
