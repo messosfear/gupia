@@ -2,6 +2,9 @@ name: Emulator UI check
 
 on:
   workflow_dispatch:
+  push:
+    branches: [on-device-android-ide]
+    paths: ['.github/workflows/emulator.yml']
 
 permissions:
   contents: read
