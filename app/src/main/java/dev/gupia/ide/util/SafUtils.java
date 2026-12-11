@@ -1,9 +1,11 @@
 package dev.gupia.ide.util;
 
 import android.content.Context;
+import android.database.Cursor;
 import android.net.Uri;
 import android.os.Environment;
 import android.provider.DocumentsContract;
+import android.provider.OpenableColumns;
 
 import androidx.documentfile.provider.DocumentFile;
 
@@ -60,6 +62,21 @@ public final class SafUtils {
         DocumentFile file = DocumentFile.fromTreeUri(context, uri);
         String name = file == null ? null : file.getName();
         return name == null ? "Imported project" : name;
+    }
+
+    public static String fileName(Context context, Uri uri) {
+        DocumentFile file = DocumentFile.fromSingleUri(context, uri);
+        String name = file == null ? null : file.getName();
+        if (name == null) {
+            try (Cursor cursor = context.getContentResolver().query(uri,
+                    new String[]{OpenableColumns.DISPLAY_NAME}, null, null, null)) {
+                if (cursor != null && cursor.moveToFirst()) {
+                    name = cursor.getString(0);
+                }
+            } catch (Exception ignored) {
+            }
+        }
+        return name == null ? uri.getLastPathSegment() : name;
     }
 
     /**

@@ -12,10 +12,13 @@ import android.os.Looper;
 import android.text.InputType;
 import android.util.AttributeSet;
 import android.util.TypedValue;
+import android.view.ActionMode;
 import android.view.GestureDetector;
 import android.view.Gravity;
 import android.view.KeyEvent;
 import android.view.LayoutInflater;
+import android.view.Menu;
+import android.view.MenuItem;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
@@ -61,6 +64,10 @@ public final class CodeEditorView extends View {
     private static final int UNDO_LIMIT_EDITS = 200;
     private static final int HIGHLIGHT_LINE_LIMIT = 5000;
     private static final int COMPLETION_WINDOW = 120000;
+    private static final int ACTION_CUT = 1;
+    private static final int ACTION_COPY = 2;
+    private static final int ACTION_PASTE = 3;
+    private static final int ACTION_SELECT_ALL = 4;
 
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Paint textPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -86,7 +93,7 @@ public final class CodeEditorView extends View {
     private boolean showLineNumbers = true;
     private int fontSizeSp = 14;
     private int lineHeight;
-    private int charWidth;
+    private float charWidth;
     private int[] lineStarts = new int[64];
     private int lineCount = 1;
     private int maxLineChars;
@@ -105,6 +112,7 @@ public final class CodeEditorView extends View {
     private String composingBaseRemoved = "";
 
     private boolean cursorVisible = true;
+    private ActionMode selectionActionMode;
     private PopupWindow completionPopup;
     private ListView completionList;
     private int completionStart;
@@ -425,6 +433,7 @@ public final class CodeEditorView extends View {
     }
 
     private void replaceRange(int start, int end, CharSequence text, boolean record) {
+        finishSelectionActionMode();
         int first = Math.max(0, Math.min(start, buffer.length()));
         int last = Math.max(first, Math.min(end, buffer.length()));
         String inserted = text == null ? "" : text.toString();
@@ -494,7 +503,7 @@ public final class CodeEditorView extends View {
         gutterTextPaint.setTextSize(px);
         Paint.FontMetricsInt metrics = textPaint.getFontMetricsInt();
         lineHeight = Math.max(dp(12), metrics.descent - metrics.ascent + dp(2));
-        charWidth = Math.max(1, (int) Math.ceil(textPaint.measureText("M")));
+        charWidth = Math.max(1f, textPaint.measureText("M"));
     }
 
     private void rebuildMetrics() {
@@ -505,21 +514,24 @@ public final class CodeEditorView extends View {
         lineStarts[0] = 0;
         lineCount = 1;
         maxLineChars = 0;
-        int currentStart = 0;
+        int currentWidth = 0;
         int length = buffer.length();
         for (int i = 0; i < length; i++) {
-            if (buffer.charAt(i) == '\n') {
-                maxLineChars = Math.max(maxLineChars, i - currentStart);
+            char c = buffer.charAt(i);
+            if (c == '\n') {
+                maxLineChars = Math.max(maxLineChars, currentWidth);
                 if (lineCount == lineStarts.length) {
                     int[] bigger = new int[lineStarts.length * 2];
                     System.arraycopy(lineStarts, 0, bigger, 0, lineCount);
                     lineStarts = bigger;
                 }
                 lineStarts[lineCount++] = i + 1;
-                currentStart = i + 1;
+                currentWidth = 0;
+            } else {
+                currentWidth += c == '\t' ? 4 : 1;
             }
         }
-        maxLineChars = Math.max(maxLineChars, length - currentStart);
+        maxLineChars = Math.max(maxLineChars, currentWidth);
         clampScroll();
     }
 
@@ -563,7 +575,7 @@ public final class CodeEditorView extends View {
 
     private int offsetAt(float x, float y) {
         int gutter = showLineNumbers ? gutterWidth() : 0;
-        int left = gutter + dp(8);
+        int left = getPaddingLeft() + gutter + dp(8);
         int line = (int) ((y + offsetY - getPaddingTop()) / Math.max(1, lineHeight));
         line = Math.max(0, Math.min(line, lineCount - 1));
         float contentX = x - left + offsetX;
@@ -597,7 +609,7 @@ public final class CodeEditorView extends View {
     }
 
     private int contentLeft() {
-        return gutterWidth() + dp(8);
+        return getPaddingLeft() + gutterWidth() + dp(8);
     }
 
     @Override
@@ -633,24 +645,41 @@ public final class CodeEditorView extends View {
             if (start >= end) {
                 continue;
             }
-            String text = buffer.substring(start, end);
+            String raw = buffer.substring(start, end);
+            int[] displayMap = new int[raw.length() + 1];
+            StringBuilder display = new StringBuilder(raw.length() + 8);
+            for (int i = 0; i < raw.length(); i++) {
+                displayMap[i] = display.length();
+                char c = raw.charAt(i);
+                if (c == '\t') {
+                    display.append("    ");
+                } else {
+                    display.append(c);
+                }
+            }
+            displayMap[raw.length()] = display.length();
+            String text = display.toString();
             float x = left - offsetX;
             float baseline = top + line * lineHeight - textPaint.getFontMetricsInt().ascent;
             textPaint.setColor(colors.plain);
             textPaint.setTypeface(Typeface.MONOSPACE);
             canvas.drawText(text, x, baseline, textPaint);
             if (language != SyntaxHighlighter.Language.TEXT
-                    && text.length() <= HIGHLIGHT_LINE_LIMIT) {
-                SyntaxHighlighter.highlight(text, language, colors,
+                    && raw.length() <= HIGHLIGHT_LINE_LIMIT) {
+                SyntaxHighlighter.highlight(raw, language, colors,
                         (spanStart, spanEnd, color, style) -> {
-                            if (spanStart >= spanEnd || spanEnd > text.length()) {
+                            if (spanStart >= spanEnd || spanEnd > raw.length()) {
+                                return;
+                            }
+                            int displayStart = displayMap[spanStart];
+                            int displayEnd = displayMap[spanEnd];
+                            if (displayStart >= displayEnd) {
                                 return;
                             }
                             textPaint.setColor(color);
                             textPaint.setTypeface(Typeface.create(Typeface.MONOSPACE, style));
-                            canvas.drawText(text, spanStart, spanEnd,
-                                    x + advance(start + spanStart, start + spanEnd), baseline,
-                                    textPaint);
+                            canvas.drawText(text, displayStart, displayEnd,
+                                    x + displayStart * charWidth, baseline, textPaint);
                         });
             }
         }
@@ -773,7 +802,7 @@ public final class CodeEditorView extends View {
     }
 
     private int maxScrollX() {
-        int content = contentLeft() + maxLineChars * charWidth + getPaddingRight();
+        int content = (int) (contentLeft() + maxLineChars * charWidth + getPaddingRight());
         return Math.max(0, content - getWidth());
     }
 
@@ -836,6 +865,7 @@ public final class CodeEditorView extends View {
         handler.removeCallbacks(completionRunnable);
         handler.removeCallbacks(blinkRunnable);
         dismissCompletion();
+        finishSelectionActionMode();
         super.onDetachedFromWindow();
     }
 
@@ -1195,6 +1225,109 @@ public final class CodeEditorView extends View {
                 getResources().getDisplayMetrics()));
     }
 
+    private int[] wordRange(int offset) {
+        int length = buffer.length();
+        if (length == 0) {
+            return new int[]{0, 0};
+        }
+        int start = Math.max(0, Math.min(offset, length));
+        int end = start;
+        while (start > 0 && isWordChar(buffer.charAt(start - 1))) {
+            start--;
+        }
+        while (end < length && isWordChar(buffer.charAt(end))) {
+            end++;
+        }
+        if (start == end) {
+            if (end < length) {
+                end++;
+            } else if (start > 0) {
+                start--;
+            }
+        }
+        return new int[]{start, end};
+    }
+
+    private static boolean isWordChar(char c) {
+        return Character.isLetterOrDigit(c) || c == '_' || c == '$';
+    }
+
+    private void startSelectionActionMode() {
+        if (selectionActionMode != null) {
+            selectionActionMode.invalidate();
+            return;
+        }
+        selectionActionMode = startActionMode(new ActionMode.Callback() {
+            @Override
+            public boolean onCreateActionMode(ActionMode mode, Menu menu) {
+                menu.add(Menu.NONE, ACTION_CUT, 0, "Cut");
+                menu.add(Menu.NONE, ACTION_COPY, 1, "Copy");
+                menu.add(Menu.NONE, ACTION_PASTE, 2, "Paste");
+                menu.add(Menu.NONE, ACTION_SELECT_ALL, 3, "Select all");
+                return true;
+            }
+
+            @Override
+            public boolean onPrepareActionMode(ActionMode mode, Menu menu) {
+                boolean hasSelection = getSelectionStart() != getSelectionEnd();
+                MenuItem cut = menu.findItem(ACTION_CUT);
+                MenuItem copy = menu.findItem(ACTION_COPY);
+                MenuItem paste = menu.findItem(ACTION_PASTE);
+                if (cut != null) {
+                    cut.setVisible(hasSelection);
+                }
+                if (copy != null) {
+                    copy.setVisible(hasSelection);
+                }
+                if (paste != null) {
+                    paste.setVisible(hasClipboard());
+                }
+                return true;
+            }
+
+            @Override
+            public boolean onActionItemClicked(ActionMode mode, MenuItem item) {
+                switch (item.getItemId()) {
+                    case ACTION_CUT:
+                        cutSelection();
+                        return true;
+                    case ACTION_COPY:
+                        copySelection();
+                        mode.finish();
+                        return true;
+                    case ACTION_PASTE:
+                        paste();
+                        return true;
+                    case ACTION_SELECT_ALL:
+                        setSelection(0, buffer.length());
+                        mode.invalidate();
+                        return true;
+                    default:
+                        return false;
+                }
+            }
+
+            @Override
+            public void onDestroyActionMode(ActionMode mode) {
+                selectionActionMode = null;
+            }
+        }, ActionMode.TYPE_FLOATING);
+    }
+
+    private void finishSelectionActionMode() {
+        ActionMode mode = selectionActionMode;
+        selectionActionMode = null;
+        if (mode != null) {
+            mode.finish();
+        }
+    }
+
+    private boolean hasClipboard() {
+        ClipboardManager clipboard = (ClipboardManager) getContext()
+                .getSystemService(Context.CLIPBOARD_SERVICE);
+        return clipboard != null && clipboard.hasPrimaryClip();
+    }
+
     private final class GestureListener extends GestureDetector.SimpleOnGestureListener {
         @Override
         public boolean onDown(MotionEvent e) {
@@ -1204,6 +1337,7 @@ public final class CodeEditorView extends View {
         @Override
         public boolean onSingleTapUp(MotionEvent e) {
             selecting = false;
+            finishSelectionActionMode();
             cursor = offsetAt(e.getX(), e.getY());
             selectionAnchor = cursor;
             requestFocus();
@@ -1233,12 +1367,15 @@ public final class CodeEditorView extends View {
 
         @Override
         public void onLongPress(MotionEvent e) {
+            int offset = offsetAt(e.getX(), e.getY());
+            int[] range = wordRange(offset);
+            selectionAnchor = range[0];
+            cursor = range[1];
             selecting = true;
-            cursor = offsetAt(e.getX(), e.getY());
-            selectionAnchor = cursor;
             requestFocus();
             notifyCursor();
             invalidate();
+            startSelectionActionMode();
         }
     }
 

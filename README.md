@@ -56,6 +56,7 @@ Gradle / Eclipse project
     snapshots, so large files stay usable.
   - Java, XML, Gradle, properties and plain-text syntax highlighting.
   - Line numbers, find/replace, go-to-line, undo/redo and tabs.
+  - Long-press word selection with Cut, Copy, Paste and Select all actions.
   - Hardware-key bindings: `Ctrl+S` save, `Ctrl+Z` undo, `Ctrl+Shift+Z`/`Ctrl+Y`
     redo, `Ctrl+A` select all, `Ctrl+C`/`Ctrl+X`/`Ctrl+V` clipboard.
   - Java completion backed by project indexing, `android.jar` class names and
@@ -65,6 +66,8 @@ Gradle / Eclipse project
   - Debug keystore generated on first use, or import a PKCS#12 keystore in
     Settings.
   - Share or install the finished APK through a `FileProvider`.
+  - File-tree folder actions include importing a file into that folder with the
+    system document picker.
 
 ## Build the IDE
 

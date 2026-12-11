@@ -30,6 +30,8 @@ import android.widget.ProgressBar;
 import android.widget.ScrollView;
 import android.widget.TextView;
 
+import androidx.activity.result.ActivityResultLauncher;
+import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.content.ContextCompat;
@@ -63,6 +65,7 @@ import dev.gupia.ide.toolchain.SigningConfig;
 import dev.gupia.ide.ui.FileTreeAdapter;
 import dev.gupia.ide.util.FileUtils;
 import dev.gupia.ide.util.Prefs;
+import dev.gupia.ide.util.SafUtils;
 import dev.gupia.ide.util.UiUtils;
 
 public class EditorActivity extends AppCompatActivity {
@@ -70,6 +73,10 @@ public class EditorActivity extends AppCompatActivity {
     public static final String EXTRA_PROJECT_PATH = "project_path";
 
     private File root;
+    private final ActivityResultLauncher<String[]> importFileLauncher =
+            registerForActivityResult(new ActivityResultContracts.OpenDocument(),
+                    this::onImportFile);
+    private File importTargetFolder;
     private Project project;
     private JavaLanguageServer languageServer;
     private File androidJar;
@@ -971,6 +978,7 @@ public class EditorActivity extends AppCompatActivity {
         if (file.isDirectory()) {
             options.add("New file here");
             options.add("New folder here");
+            options.add("Import file here");
         } else {
             options.add("Open");
         }
@@ -986,6 +994,9 @@ public class EditorActivity extends AppCompatActivity {
                         newFileDialog(file);
                     } else if (choice.equals("New folder here")) {
                         newFolderDialog(file);
+                    } else if (choice.equals("Import file here")) {
+                        importTargetFolder = file;
+                        importFileLauncher.launch(new String[]{"*/*"});
                     } else if (choice.equals("Rename")) {
                         renameFile(file);
                     } else if (choice.equals("Delete")) {
@@ -993,6 +1004,35 @@ public class EditorActivity extends AppCompatActivity {
                     }
                 })
                 .show();
+    }
+
+    private void onImportFile(Uri uri) {
+        if (uri == null || importTargetFolder == null) {
+            return;
+        }
+        String rawName = SafUtils.fileName(this, uri);
+        String name = rawName == null ? "" : new File(rawName).getName();
+        if (name.isEmpty() || name.equals(".") || name.equals("..")) {
+            name = "imported-file";
+        }
+        File target = new File(importTargetFolder, name);
+        if (target.exists()) {
+            UiUtils.confirm(this, "Replace file",
+                    target.getName() + " already exists. Replace it?", () ->
+                            copyImportedFile(uri, target));
+        } else {
+            copyImportedFile(uri, target);
+        }
+    }
+
+    private void copyImportedFile(Uri uri, File target) {
+        try {
+            SafUtils.copyUri(this, uri, target);
+            refreshTree();
+            UiUtils.toast(this, "Imported " + target.getName());
+        } catch (IOException e) {
+            UiUtils.toast(this, "Import failed: " + e.getMessage());
+        }
     }
 
     private void renameFile(File file) {
