@@ -10,18 +10,26 @@ public final class ApkSigner {
     }
 
     public static File sign(File unsignedApk, File outputApk, SigningConfig config,
-                            LineConsumer log) throws Exception {
+                            BuildTools tools, LineConsumer log) throws Exception {
         File v1 = new File(outputApk.getParentFile(), outputApk.getName() + ".v1");
+        File aligned = new File(outputApk.getParentFile(), outputApk.getName() + ".aligned");
         JarSigner.sign(unsignedApk, v1, config, log);
         try {
-            ApkSignerV2.sign(v1, outputApk, config, log);
+            ZipAligner.align(tools, v1, aligned, log);
+        } catch (Exception e) {
             v1.delete();
+            throw e;
+        }
+        try {
+            ApkSignerV2.sign(aligned, outputApk, config, log);
         } catch (Exception e) {
             if (log != null) {
-                log.line("v2 signing failed, keeping v1 only: " + e.getMessage());
+                log.line("v2 signing failed, keeping aligned v1: " + e.getMessage());
             }
-            FileUtils.copyFile(v1, outputApk);
+            FileUtils.copyFile(aligned, outputApk);
+        } finally {
             v1.delete();
+            aligned.delete();
         }
         return outputApk;
     }

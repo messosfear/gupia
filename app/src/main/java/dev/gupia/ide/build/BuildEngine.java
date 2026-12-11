@@ -17,7 +17,6 @@ import dev.gupia.ide.toolchain.EcjCompiler;
 import dev.gupia.ide.toolchain.LineConsumer;
 import dev.gupia.ide.toolchain.SigningConfig;
 import dev.gupia.ide.toolchain.ToolException;
-import dev.gupia.ide.toolchain.ZipAligner;
 import dev.gupia.ide.util.FileUtils;
 
 /**
@@ -147,14 +146,9 @@ public final class BuildEngine {
         ApkPackager.packageApk(project, resourcesAp, dexFiles, unsigned, logger);
         checkCancelled();
 
-        step(listener, "Aligning", 85);
-        File aligned = new File(buildDir, "aligned.apk");
-        ZipAligner.align(tools, unsigned, aligned, logger);
-        checkCancelled();
-
-        step(listener, "Signing", 92);
+        step(listener, "Signing", 85);
         File signed = new File(buildDir, "signed.apk");
-        ApkSigner.sign(aligned, signed, signing, logger);
+        ApkSigner.sign(unsigned, signed, signing, tools, logger);
         checkCancelled();
 
         File output = project.apkOutput();

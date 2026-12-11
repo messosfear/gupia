@@ -53,9 +53,10 @@ public final class ApkPackager {
                 }
                 ZipEntry copy = new ZipEntry(name);
                 copy.setTime(0);
-                copy.setMethod(entry.getMethod() == ZipEntry.STORED ? ZipEntry.STORED
-                        : ZipEntry.DEFLATED);
-                if (copy.getMethod() == ZipEntry.STORED) {
+                boolean store = entry.getMethod() == ZipEntry.STORED
+                        || "resources.arsc".equals(name);
+                copy.setMethod(store ? ZipEntry.STORED : ZipEntry.DEFLATED);
+                if (store) {
                     copy.setSize(entry.getSize());
                     copy.setCompressedSize(entry.getSize());
                     copy.setCrc(entry.getCrc());
