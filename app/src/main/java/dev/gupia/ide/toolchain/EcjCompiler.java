@@ -3,6 +3,7 @@ package dev.gupia.ide.toolchain;
 import java.io.File;
 import java.io.IOException;
 import java.io.PrintWriter;
+import java.io.StringWriter;
 import java.io.Writer;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.InvocationTargetException;
@@ -84,14 +85,30 @@ public final class EcjCompiler {
         } catch (ClassNotFoundException e) {
             throw new ToolException("The bundled Java compiler could not be loaded", e);
         } catch (NoClassDefFoundError e) {
+            logStackTrace(e, log);
             throw new ToolException("The bundled Java compiler is incomplete: "
                     + e.getMessage(), e);
         } catch (InvocationTargetException e) {
             Throwable cause = e.getCause();
+            if (cause != null) {
+                logStackTrace(cause, log);
+            }
             throw new ToolException("Java compilation failed: "
                     + (cause == null ? e.getMessage() : cause.getMessage()), cause);
         } catch (ReflectiveOperationException e) {
+            logStackTrace(e, log);
             throw new ToolException("Cannot start the Java compiler: " + e.getMessage(), e);
+        }
+    }
+
+    private static void logStackTrace(Throwable error, LineConsumer log) {
+        if (log == null) {
+            return;
+        }
+        StringWriter buffer = new StringWriter();
+        error.printStackTrace(new PrintWriter(buffer));
+        for (String line : buffer.toString().split("\n")) {
+            log.line(line);
         }
     }
 

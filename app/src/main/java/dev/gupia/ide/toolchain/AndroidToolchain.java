@@ -40,6 +40,8 @@ public final class AndroidToolchain implements BuildTools {
     private static final String ASSET_ECJ_RESOURCES = "tools/ecj-resources.zip";
     private static final String ASSET_DX = "tools/dx-tool.zip";
     private static final String ASSET_LAMBDA_STUBS = "tools/core-lambda-stubs.jar";
+    private static final String ECJ_RESOURCES_VERSION = "3.27.0";
+    private static final String ECJ_RESOURCES_MARKER = "ecj-resources.version";
 
     private final Context context;
     private File extractedJar;
@@ -277,12 +279,25 @@ public final class AndroidToolchain implements BuildTools {
 
     private boolean ecjResourcesReady() {
         File dir = ecjResourcesDir();
-        return new File(dir, "org/eclipse/jdt/internal/compiler/batch/messages.properties").isFile()
-                && new File(dir, "org/eclipse/jdt/internal/compiler/messages.properties").isFile()
-                && new File(dir, "org/eclipse/jdt/internal/compiler/problem/messages.properties").isFile()
-                && new File(dir, "org/eclipse/jdt/internal/compiler/parser/parser1.rsc").isFile()
-                && new File(dir, "org/eclipse/jdt/internal/compiler/parser/readableNames.props").isFile()
-                && new File(dir, "org/eclipse/jdt/internal/compiler/parser/readableNames.properties").isFile();
+        if (!new File(dir, "org/eclipse/jdt/internal/compiler/batch/messages.properties").isFile()
+                || !new File(dir, "org/eclipse/jdt/internal/compiler/messages.properties").isFile()
+                || !new File(dir, "org/eclipse/jdt/internal/compiler/problem/messages.properties").isFile()
+                || !new File(dir, "org/eclipse/jdt/internal/compiler/parser/parser1.rsc").isFile()
+                || !new File(dir, "org/eclipse/jdt/internal/compiler/parser/readableNames.props").isFile()
+                || !new File(dir, "org/eclipse/jdt/internal/compiler/parser/readableNames.properties").isFile()) {
+            return false;
+        }
+        File marker = new File(dir, ECJ_RESOURCES_MARKER);
+        if (!marker.isFile()) {
+            return false;
+        }
+        try (InputStream in = new FileInputStream(marker)) {
+            byte[] buffer = new byte[64];
+            int read = in.read(buffer);
+            return read > 0 && new String(buffer, 0, read).trim().equals(ECJ_RESOURCES_VERSION);
+        } catch (IOException e) {
+            return false;
+        }
     }
 
     private void installEcjResources(File tools) throws IOException {
@@ -290,7 +305,7 @@ public final class AndroidToolchain implements BuildTools {
             return;
         }
         File zip = new File(tools, "ecj-resources.zip");
-        if (!zip.isFile() && assetExists(ASSET_ECJ_RESOURCES)) {
+        if (assetExists(ASSET_ECJ_RESOURCES)) {
             copyAsset(ASSET_ECJ_RESOURCES, zip);
         }
         if (!zip.isFile()) {
