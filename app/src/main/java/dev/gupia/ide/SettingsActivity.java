@@ -224,7 +224,7 @@ public class SettingsActivity extends AppCompatActivity {
         javaLevel.setSelection(Prefs.javaLevel(this) >= 8 ? 1 : 0);
         keyAlias.setText(Prefs.keyAlias(this));
         pluginStatus.setText(((GupiaApp) getApplication()).plugins().plugins().size()
-                + " plugin(s) loaded. Manage built-in and external plugins.");
+                + " plugin(s) installed. Manage built-in and external plugins.");
     }
 
     private void saveSigning() {

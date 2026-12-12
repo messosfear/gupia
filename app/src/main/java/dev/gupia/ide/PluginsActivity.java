@@ -62,7 +62,7 @@ public class PluginsActivity extends AppCompatActivity {
         }
         File parent = plugins.pluginDir();
         String name = FileUtils.sanitizeFileName(SafUtils.displayName(this, uri));
-        if (name.isEmpty()) {
+        if (name.isEmpty() || name.equals("Imported project")) {
             name = "plugin";
         }
         File target = new File(parent, name);
