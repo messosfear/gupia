@@ -703,10 +703,13 @@ public final class CodeEditorView extends View {
             textPaint.setTypeface(Typeface.MONOSPACE);
             canvas.drawText(text, x, baseline, textPaint);
             if (pluginLanguage != null && raw.length() <= HIGHLIGHT_LINE_LIMIT) {
-                pluginLanguage.highlight(raw, (spanStart, spanEnd, type, style) -> {
-                    drawHighlightSpan(canvas, text, displayMap, spanStart, spanEnd,
-                            tokenColor(type), tokenTypeface(style), x, baseline);
-                });
+                try {
+                    pluginLanguage.highlight(raw, (spanStart, spanEnd, type, style) -> {
+                        drawHighlightSpan(canvas, text, displayMap, spanStart, spanEnd,
+                                tokenColor(type), tokenTypeface(style), x, baseline);
+                    });
+                } catch (Throwable ignored) {
+                }
             } else if (language != SyntaxHighlighter.Language.TEXT
                     && raw.length() <= HIGHLIGHT_LINE_LIMIT) {
                 SyntaxHighlighter.highlight(raw, language, colors,
@@ -1260,8 +1263,16 @@ public final class CodeEditorView extends View {
         String text = buffer.substring(windowStart, windowEnd);
         List<CompletionItem> items = new java.util.ArrayList<>();
         if (pluginLanguage != null) {
-            items.addAll(pluginLanguage.complete(new CompletionRequest(text,
-                    position - windowStart, file, projectRoot)));
+            try {
+                List<CompletionItem> provided = pluginLanguage.complete(
+                        new CompletionRequest(text, position - windowStart, file, projectRoot));
+                if (provided != null) {
+                    items.addAll(provided);
+                }
+            } catch (Throwable ignored) {
+                dismissCompletion();
+                return;
+            }
         } else {
             for (JavaCompletion item : languageServer.complete(text,
                     position - windowStart, file)) {
