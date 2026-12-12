@@ -99,8 +99,7 @@ public final class ProjectLoader {
     }
 
     private static void loadLibraries(Project project, Set<String> loaded) throws IOException {
-        Properties values = new Properties();
-        boolean found = false;
+        List<LibraryReference> references = new ArrayList<>();
         for (String name : new String[]{"project.properties", "default.properties"}) {
             File properties = new File(project.root, name);
             if (!properties.isFile()) {
@@ -115,22 +114,22 @@ public final class ProjectLoader {
             if (text.startsWith("\uFEFF")) {
                 text = text.substring(1);
             }
+            Properties values = new Properties();
             values.load(new StringReader(text));
-            found = true;
-        }
-        if (!found) {
-            return;
-        }
-        List<String> keys = new ArrayList<>();
-        for (String key : values.stringPropertyNames()) {
-            if (key.startsWith("android.library.reference.")) {
-                keys.add(key);
+            for (String key : values.stringPropertyNames()) {
+                if (key.startsWith("android.library.reference.")) {
+                    references.add(new LibraryReference(referenceIndex(key),
+                            values.getProperty(key, "").trim()));
+                }
             }
         }
-        keys.sort((left, right) -> Integer.compare(referenceIndex(left),
-                referenceIndex(right)));
-        for (String key : keys) {
-            String value = values.getProperty(key, "").trim();
+        // Both files are valid ADT metadata and can contain different
+        // references. Parse them independently; loading them into one
+        // Properties object would let default.properties overwrite
+        // project.properties.
+        references.sort((left, right) -> Integer.compare(left.index, right.index));
+        for (LibraryReference reference : references) {
+            String value = cleanLibraryReference(reference.value);
             if (value.isEmpty()) {
                 continue;
             }
@@ -146,23 +145,93 @@ public final class ProjectLoader {
         }
     }
 
+    private static final class LibraryReference {
+        final int index;
+        final String value;
+
+        LibraryReference(int index, String value) {
+            this.index = index;
+            this.value = value;
+        }
+    }
+
+    private static String cleanLibraryReference(String value) {
+        if (value == null) {
+            return "";
+        }
+        String result = value.trim();
+        if (result.length() >= 2) {
+            char first = result.charAt(0);
+            char last = result.charAt(result.length() - 1);
+            if ((first == '"' && last == '"') || (first == '\'' && last == '\'')) {
+                result = result.substring(1, result.length() - 1).trim();
+            }
+        }
+        return result;
+    }
+
     private static File resolveLibraryRoot(Project project, String value) {
         File direct = new File(value);
         if (direct.isAbsolute()) {
+            File found = existingDirectory(direct);
+            if (found != null) {
+                return found;
+            }
+            // ADT projects often store /sdcard/... while the app-visible
+            // primary storage path is /storage/emulated/0/...
+            for (String alternate : storageAliases(value)) {
+                found = existingDirectory(new File(alternate));
+                if (found != null) {
+                    return found;
+                }
+            }
             return direct;
         }
         File relative = new File(project.root, value);
-        if (relative.isDirectory()) {
-            return relative;
+        File found = existingDirectory(relative);
+        if (found != null) {
+            return found;
         }
         File parent = project.root.getParentFile();
         if (parent != null) {
             File sibling = new File(parent, value);
-            if (sibling.isDirectory()) {
-                return sibling;
+            found = existingDirectory(sibling);
+            if (found != null) {
+                return found;
             }
         }
         return relative;
+    }
+
+    private static File existingDirectory(File file) {
+        if (!file.isDirectory()) {
+            return null;
+        }
+        try {
+            return file.getCanonicalFile();
+        } catch (IOException ignored) {
+            return file.getAbsoluteFile();
+        }
+    }
+
+    private static List<String> storageAliases(String path) {
+        String[] prefixes = {
+                "/sdcard",
+                "/mnt/sdcard",
+                "/storage/self/primary",
+                "/storage/emulated/legacy"
+        };
+        List<String> alternatives = new ArrayList<>();
+        for (String prefix : prefixes) {
+            if (path.equals(prefix) || path.startsWith(prefix + "/")) {
+                alternatives.add("/storage/emulated/0" + path.substring(prefix.length()));
+            }
+        }
+        String primary = "/storage/emulated/0";
+        if (path.equals(primary) || path.startsWith(primary + "/")) {
+            alternatives.add("/sdcard" + path.substring(primary.length()));
+        }
+        return alternatives;
     }
 
     private static int referenceIndex(String key) {

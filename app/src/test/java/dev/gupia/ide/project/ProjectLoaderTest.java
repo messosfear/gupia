@@ -90,6 +90,27 @@ public class ProjectLoaderTest {
 
 
     @Test
+    public void loadsLibrariesFromBothProjectAndDefaultProperties() throws Exception {
+        File workspace = temporaryFolder.newFolder("workspace-two-properties");
+        Project app = ProjectCreator.create(workspace, "TwoPropsApp", "com.example.twoprops",
+                ProjectType.ECLIPSE);
+        Project first = ProjectCreator.create(workspace, "FirstLib", "com.example.first",
+                ProjectType.ECLIPSE);
+        Project second = ProjectCreator.create(workspace, "SecondLib", "com.example.second",
+                ProjectType.ECLIPSE);
+        dev.gupia.ide.util.FileUtils.writeText(new File(app.root, "project.properties"),
+                "target=android-35\nandroid.library.reference.1=\"../FirstLib\"\n");
+        dev.gupia.ide.util.FileUtils.writeText(new File(app.root, "default.properties"),
+                "target=android-35\nandroid.library.reference.1=../SecondLib\n");
+
+        Project loaded = ProjectLoader.load(app.root);
+
+        assertEquals(2, loaded.libraryProjects.size());
+        assertTrue(loaded.sourceDirs.contains(new File(first.root, "src")));
+        assertTrue(loaded.sourceDirs.contains(new File(second.root, "src")));
+    }
+
+    @Test
     public void loadsPlainAdtLibraryWithoutProjectMetadata() throws Exception {
         File workspace = temporaryFolder.newFolder("workspace-plain-library");
         Project app = ProjectCreator.create(workspace, "PlainApp", "com.example.plain",
