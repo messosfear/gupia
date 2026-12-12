@@ -214,7 +214,7 @@ public final class ProjectLoader {
         }
     }
 
-    private static List<String> storageAliases(String path) {
+    static List<String> storageAliases(String path) {
         String[] prefixes = {
                 "/sdcard",
                 "/mnt/sdcard",

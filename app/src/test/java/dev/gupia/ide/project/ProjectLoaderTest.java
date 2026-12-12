@@ -5,6 +5,7 @@ import org.junit.Test;
 import org.junit.rules.TemporaryFolder;
 
 import java.io.File;
+import java.util.Arrays;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
@@ -108,6 +109,18 @@ public class ProjectLoaderTest {
         assertEquals(2, loaded.libraryProjects.size());
         assertTrue(loaded.sourceDirs.contains(new File(first.root, "src")));
         assertTrue(loaded.sourceDirs.contains(new File(second.root, "src")));
+    }
+
+    @Test
+    public void mapsLegacySdcardPathsToPrimaryStorage() {
+        assertEquals(Arrays.asList(
+                        "/storage/emulated/0/AppProjects/apcbin/libs/baseact"),
+                ProjectLoader.storageAliases(
+                        "/sdcard/AppProjects/apcbin/libs/baseact"));
+        assertEquals(Arrays.asList(
+                        "/sdcard/AppProjects/apcbin/libs/baseact"),
+                ProjectLoader.storageAliases(
+                        "/storage/emulated/0/AppProjects/apcbin/libs/baseact"));
     }
 
     @Test
