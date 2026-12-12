@@ -41,9 +41,15 @@ import java.util.Deque;
 import java.util.List;
 import java.util.Locale;
 
+import dev.gupia.ide.GupiaApp;
 import dev.gupia.ide.R;
 import dev.gupia.ide.lang.JavaCompletion;
 import dev.gupia.ide.lang.JavaLanguageServer;
+import dev.gupia.ide.plugin.CompletionItem;
+import dev.gupia.ide.plugin.CompletionRequest;
+import dev.gupia.ide.plugin.LanguageSupport;
+import dev.gupia.ide.plugin.TokenStyle;
+import dev.gupia.ide.plugin.TokenType;
 
 /**
  * A custom text editor. Text is held in a gap buffer and only visible lines are
@@ -89,6 +95,8 @@ public final class CodeEditorView extends View {
     private File file;
     private SyntaxHighlighter.Language language = SyntaxHighlighter.Language.TEXT;
     private JavaLanguageServer languageServer;
+    private LanguageSupport pluginLanguage;
+    private File projectRoot;
     private Listener listener;
     private boolean modified;
     private boolean showLineNumbers = true;
@@ -187,8 +195,13 @@ public final class CodeEditorView extends View {
         this.languageServer = server;
     }
 
+    public void setProjectRoot(File root) {
+        this.projectRoot = root;
+    }
+
     public void setFile(File file) throws IOException {
         this.file = file;
+        pluginLanguage = pluginLanguageFor(file);
         setLanguageFor(file);
         buffer = TextBuffer.load(file);
         selectionAnchor = 0;
@@ -248,6 +261,9 @@ public final class CodeEditorView extends View {
     }
 
     public String languageLabel() {
+        if (pluginLanguage != null) {
+            return pluginLanguage.label();
+        }
         switch (language) {
             case JAVA:
                 return "Java";
@@ -461,9 +477,21 @@ public final class CodeEditorView extends View {
 
     private void scheduleCompletion() {
         handler.removeCallbacks(completionRunnable);
-        if (language == SyntaxHighlighter.Language.JAVA && languageServer != null) {
+        if ((pluginLanguage != null || (language == SyntaxHighlighter.Language.JAVA
+                && languageServer != null)) && file != null) {
             handler.postDelayed(completionRunnable, 380);
         }
+    }
+
+    private LanguageSupport pluginLanguageFor(File file) {
+        if (file == null) {
+            return null;
+        }
+        Context context = getContext().getApplicationContext();
+        if (context instanceof GupiaApp) {
+            return ((GupiaApp) context).plugins().languageFor(file);
+        }
+        return null;
     }
 
     private void notifyCursor() {
@@ -674,23 +702,17 @@ public final class CodeEditorView extends View {
             textPaint.setColor(colors.plain);
             textPaint.setTypeface(Typeface.MONOSPACE);
             canvas.drawText(text, x, baseline, textPaint);
-            if (language != SyntaxHighlighter.Language.TEXT
+            if (pluginLanguage != null && raw.length() <= HIGHLIGHT_LINE_LIMIT) {
+                pluginLanguage.highlight(raw, (spanStart, spanEnd, type, style) -> {
+                    drawHighlightSpan(canvas, text, displayMap, spanStart, spanEnd,
+                            tokenColor(type), tokenTypeface(style), x, baseline);
+                });
+            } else if (language != SyntaxHighlighter.Language.TEXT
                     && raw.length() <= HIGHLIGHT_LINE_LIMIT) {
                 SyntaxHighlighter.highlight(raw, language, colors,
                         (spanStart, spanEnd, color, style) -> {
-                            if (spanStart >= spanEnd || spanEnd > raw.length()) {
-                                return;
-                            }
-                            int displayStart = displayMap[spanStart];
-                            int displayEnd = displayMap[spanEnd];
-                            if (displayStart >= displayEnd) {
-                                return;
-                            }
-                            textPaint.setColor(color);
-                            textPaint.setTypeface(Typeface.create(Typeface.MONOSPACE, style));
-                            canvas.drawText(text, displayStart, displayEnd,
-                                    x + measurePaint.measureText(text, 0, displayStart),
-                                    baseline, textPaint);
+                            drawHighlightSpan(canvas, text, displayMap, spanStart, spanEnd,
+                                    color, style, x, baseline);
                         });
             }
         }
@@ -718,6 +740,61 @@ public final class CodeEditorView extends View {
                 canvas.drawRect(x, y, x + dp(2), y + lineHeight, cursorPaint);
                 canvas.restore();
             }
+        }
+    }
+
+    private void drawHighlightSpan(Canvas canvas, String text, int[] displayMap,
+                                   int spanStart, int spanEnd, int color, int style,
+                                   float x, float baseline) {
+        if (spanStart >= spanEnd || spanEnd > displayMap.length - 1) {
+            return;
+        }
+        int displayStart = displayMap[spanStart];
+        int displayEnd = displayMap[spanEnd];
+        if (displayStart >= displayEnd) {
+            return;
+        }
+        textPaint.setColor(color);
+        textPaint.setTypeface(Typeface.create(Typeface.MONOSPACE, style));
+        canvas.drawText(text, displayStart, displayEnd,
+                x + measurePaint.measureText(text, 0, displayStart), baseline, textPaint);
+    }
+
+    private int tokenColor(TokenType type) {
+        switch (type) {
+            case KEYWORD:
+                return colors.keyword;
+            case STRING:
+                return colors.string;
+            case COMMENT:
+                return colors.comment;
+            case NUMBER:
+                return colors.number;
+            case ANNOTATION:
+                return colors.annotation;
+            case TYPE:
+                return colors.type;
+            case TAG:
+                return colors.tag;
+            case ATTRIBUTE:
+                return colors.attribute;
+            case KEY:
+                return colors.key;
+            default:
+                return colors.plain;
+        }
+    }
+
+    private int tokenTypeface(TokenStyle style) {
+        switch (style) {
+            case BOLD:
+                return Typeface.BOLD;
+            case ITALIC:
+                return Typeface.ITALIC;
+            case BOLD_ITALIC:
+                return Typeface.BOLD_ITALIC;
+            default:
+                return Typeface.NORMAL;
         }
     }
 
@@ -1158,8 +1235,11 @@ public final class CodeEditorView extends View {
     }
 
     private void showCompletions() {
-        if (language != SyntaxHighlighter.Language.JAVA || languageServer == null
-                || file == null || buffer.length() == 0) {
+        if (file == null || buffer.length() == 0) {
+            return;
+        }
+        if (pluginLanguage == null && (language != SyntaxHighlighter.Language.JAVA
+                || languageServer == null)) {
             return;
         }
         int position = cursor;
@@ -1178,7 +1258,16 @@ public final class CodeEditorView extends View {
         int windowStart = Math.max(0, position - COMPLETION_WINDOW);
         int windowEnd = Math.min(buffer.length(), position + 2000);
         String text = buffer.substring(windowStart, windowEnd);
-        List<JavaCompletion> items = languageServer.complete(text, position - windowStart, file);
+        List<CompletionItem> items = new java.util.ArrayList<>();
+        if (pluginLanguage != null) {
+            items.addAll(pluginLanguage.complete(new CompletionRequest(text,
+                    position - windowStart, file, projectRoot)));
+        } else {
+            for (JavaCompletion item : languageServer.complete(text,
+                    position - windowStart, file)) {
+                items.add(new CompletionItem(item.label, item.detail, item.kind));
+            }
+        }
         if (items.isEmpty()) {
             dismissCompletion();
             return;
@@ -1203,7 +1292,7 @@ public final class CodeEditorView extends View {
         completionPopup.setInputMethodMode(PopupWindow.INPUT_METHOD_NOT_NEEDED);
         completionPopup.setOnDismissListener(() -> completionPopup = null);
         completionList.setOnItemClickListener((parent, view, index, id) -> {
-            JavaCompletion item = items.get(index);
+            CompletionItem item = items.get(index);
             replaceRange(completionStart, cursor, item.label, true);
             dismissCompletion();
         });
@@ -1474,9 +1563,9 @@ public final class CodeEditorView extends View {
     }
 
     private final class CompletionAdapter extends BaseAdapter {
-        private final List<JavaCompletion> items;
+        private final List<CompletionItem> items;
 
-        CompletionAdapter(List<JavaCompletion> items) {
+        CompletionAdapter(List<CompletionItem> items) {
             this.items = items;
         }
 
@@ -1500,7 +1589,7 @@ public final class CodeEditorView extends View {
             View view = convertView != null ? convertView
                     : LayoutInflater.from(getContext())
                     .inflate(R.layout.item_completion, parent, false);
-            JavaCompletion item = items.get(position);
+            CompletionItem item = items.get(position);
             TextView kind = view.findViewById(R.id.completion_kind);
             TextView label = view.findViewById(R.id.completion_label);
             TextView detail = view.findViewById(R.id.completion_detail);

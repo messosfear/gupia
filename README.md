@@ -61,6 +61,11 @@ Gradle / Eclipse project
     redo, `Ctrl+A` select all, `Ctrl+C`/`Ctrl+X`/`Ctrl+V` clipboard.
   - Java completion backed by project indexing, `android.jar` class names and
     reflection over framework members.
+  - Kotlin highlighting and completion through the built-in Kotlin plugin.
+  - Plugin API for external language and command plugins, with a Plugins screen
+    for enabling, disabling and installing plugin folders.
+  - Built-in shell plugin for running `/system/bin/sh` commands in the project
+    directory.
 - **Build and install**
   - Build console with per-step progress.
   - Debug keystore generated on first use, or import a PKCS#12 keystore in
@@ -142,7 +147,9 @@ Run the host unit tests with:
 
 - The Java compiler runs at source level 7. The bundled ECJ and dx do not
   support Java 8 language features.
-- Kotlin is detected but not compiled. Use Java projects for on-device builds.
+- Kotlin is highlighted and completed in the editor, but it is not compiled.
+  Use Java projects for on-device builds. See `docs/PLUGINS.md` for the plugin
+  API and packaging instructions.
 - The manifest merger is intentionally small. It handles permissions,
   activities, services, receivers, providers and similar declarations from AAR
   and ADT library manifests, but it is not a complete Gradle manifest merger.

@@ -57,6 +57,8 @@ import dev.gupia.ide.build.BuildEngine;
 import dev.gupia.ide.build.BuildListener;
 import dev.gupia.ide.editor.CodeEditorView;
 import dev.gupia.ide.lang.JavaLanguageServer;
+import dev.gupia.ide.plugin.PluginCommand;
+import dev.gupia.ide.plugin.PluginCommandContext;
 import dev.gupia.ide.project.Project;
 import dev.gupia.ide.project.ProjectLoader;
 import dev.gupia.ide.toolchain.AndroidToolchain;
@@ -99,6 +101,7 @@ public class EditorActivity extends AppCompatActivity {
     private CodeEditorView editor;
     private Tab activeTab;
     private final Map<String, Tab> tabs = new LinkedHashMap<>();
+    private final Map<Integer, PluginCommand> pluginCommands = new LinkedHashMap<>();
     private final SpannableStringBuilder consoleBuffer = new SpannableStringBuilder();
     private final Handler handler = new Handler(Looper.getMainLooper());
     private boolean building;
@@ -144,6 +147,7 @@ public class EditorActivity extends AppCompatActivity {
         projectSubtitle.setText(root.getAbsolutePath());
 
         toolbar.inflateMenu(R.menu.menu_editor);
+        addPluginCommands();
         toolbar.setNavigationOnClickListener(v -> drawer.openDrawer(GravityCompat.START));
         toolbar.setOnMenuItemClickListener(this::onMenu);
 
@@ -216,6 +220,11 @@ public class EditorActivity extends AppCompatActivity {
 
     private boolean onMenu(MenuItem item) {
         int id = item.getItemId();
+        PluginCommand pluginCommand = pluginCommands.get(id);
+        if (pluginCommand != null) {
+            runPluginCommand(pluginCommand);
+            return true;
+        }
         if (id == R.id.action_save) {
             saveCurrent();
             return true;
@@ -264,6 +273,10 @@ public class EditorActivity extends AppCompatActivity {
             indexProject();
             return true;
         }
+        if (id == R.id.action_plugins) {
+            startActivity(new Intent(this, PluginsActivity.class));
+            return true;
+        }
         if (id == R.id.action_settings) {
             startActivity(new Intent(this, SettingsActivity.class));
             return true;
@@ -286,6 +299,40 @@ public class EditorActivity extends AppCompatActivity {
             build.setEnabled(!building);
         }
         return super.onPrepareOptionsMenu(menu);
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        refreshPluginCommands();
+    }
+
+    private void refreshPluginCommands() {
+        if (toolbar == null) {
+            return;
+        }
+        for (Integer id : pluginCommands.keySet()) {
+            toolbar.getMenu().removeItem(id);
+        }
+        pluginCommands.clear();
+        addPluginCommands();
+    }
+
+    private void addPluginCommands() {
+        int id = 0x01000000;
+        for (PluginCommand command : ((GupiaApp) getApplication()).plugins().commands()) {
+            int itemId = id++;
+            toolbar.getMenu().add(Menu.NONE, itemId, 100, command.title());
+            pluginCommands.put(itemId, command);
+        }
+    }
+
+    private void runPluginCommand(PluginCommand command) {
+        try {
+            command.run(new PluginCommandContext(this, root));
+        } catch (Exception error) {
+            UiUtils.toast(this, "Plugin command failed: " + error.getMessage());
+        }
     }
 
     private void loadProject() {
@@ -367,6 +414,7 @@ public class EditorActivity extends AppCompatActivity {
         }
         CodeEditorView view = new CodeEditorView(this);
         view.setLanguageServer(languageServer);
+        view.setProjectRoot(root);
         view.setFontSize(Prefs.fontSize(this));
         view.setShowLineNumbers(Prefs.lineNumbers(this));
         view.setEditorListener(new CodeEditorView.Listener() {

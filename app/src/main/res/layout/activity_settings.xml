@@ -222,6 +222,23 @@
             <TextView
                 style="@style/SettingsHeader"
                 android:layout_marginTop="24dp"
+                android:text="@string/plugins" />
+
+            <TextView
+                android:id="@+id/plugin_status"
+                style="@style/SettingsValue" />
+
+            <Button
+                android:id="@+id/manage_plugins"
+                style="@style/Widget.Material3.Button.OutlinedButton"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:text="@string/manage_plugins" />
+
+            <TextView
+                style="@style/SettingsHeader"
+                android:layout_marginTop="24dp"
                 android:text="About" />
 
             <TextView

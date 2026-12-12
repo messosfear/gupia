@@ -4,6 +4,8 @@ import android.content.Context;
 import android.content.SharedPreferences;
 
 import java.io.File;
+import java.util.HashSet;
+import java.util.Set;
 
 public final class Prefs {
 
@@ -17,6 +19,7 @@ public final class Prefs {
     private static final String KEY_RECENT = "recent_projects";
     private static final String KEY_AUTO_SAVE = "auto_save";
     private static final String KEY_SHOW_LINE_NUMBERS = "line_numbers";
+    private static final String KEY_DISABLED_PLUGINS = "disabled_plugins";
 
     private Prefs() {
     }
@@ -105,6 +108,23 @@ public final class Prefs {
 
     public static void setKeyAlias(Context context, String alias) {
         get(context).edit().putString(KEY_ALIAS, alias).apply();
+    }
+
+    public static boolean pluginEnabled(Context context, String id) {
+        Set<String> disabled = get(context).getStringSet(KEY_DISABLED_PLUGINS,
+                java.util.Collections.emptySet());
+        return !disabled.contains(id);
+    }
+
+    public static void setPluginEnabled(Context context, String id, boolean enabled) {
+        Set<String> disabled = new HashSet<>(get(context).getStringSet(
+                KEY_DISABLED_PLUGINS, java.util.Collections.emptySet()));
+        if (enabled) {
+            disabled.remove(id);
+        } else {
+            disabled.add(id);
+        }
+        get(context).edit().putStringSet(KEY_DISABLED_PLUGINS, disabled).apply();
     }
 
     public static String recentProjects(Context context) {

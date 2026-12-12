@@ -39,6 +39,7 @@ public class SettingsActivity extends AppCompatActivity {
     private TextView sdkValue;
     private TextView toolchainStatus;
     private TextView keystoreValue;
+    private TextView pluginStatus;
     private TextView fontSizeValue;
     private SeekBar fontSize;
     private MaterialSwitch autoSave;
@@ -118,6 +119,7 @@ public class SettingsActivity extends AppCompatActivity {
         sdkValue = findViewById(R.id.sdk_value);
         toolchainStatus = findViewById(R.id.toolchain_status);
         keystoreValue = findViewById(R.id.keystore_value);
+        pluginStatus = findViewById(R.id.plugin_status);
         fontSizeValue = findViewById(R.id.font_size_value);
         fontSize = findViewById(R.id.font_size);
         autoSave = findViewById(R.id.auto_save);
@@ -146,6 +148,8 @@ public class SettingsActivity extends AppCompatActivity {
         });
         findViewById(R.id.install_toolchain).setOnClickListener(v -> installToolchain());
         findViewById(R.id.save_signing).setOnClickListener(v -> saveSigning());
+        findViewById(R.id.manage_plugins).setOnClickListener(v ->
+                startActivity(new Intent(this, PluginsActivity.class)));
 
         ArrayAdapter<String> levels = new ArrayAdapter<>(this,
                 android.R.layout.simple_spinner_dropdown_item,
@@ -190,6 +194,14 @@ public class SettingsActivity extends AppCompatActivity {
         updateValues();
     }
 
+    @Override
+    protected void onResume() {
+        super.onResume();
+        if (pluginStatus != null) {
+            updateValues();
+        }
+    }
+
     private void updateValues() {
         workspaceValue.setText(Prefs.workspace(this).getAbsolutePath());
         File sdk = Prefs.sdkDir(this);
@@ -211,6 +223,8 @@ public class SettingsActivity extends AppCompatActivity {
         lineNumbers.setChecked(Prefs.lineNumbers(this));
         javaLevel.setSelection(Prefs.javaLevel(this) >= 8 ? 1 : 0);
         keyAlias.setText(Prefs.keyAlias(this));
+        pluginStatus.setText(((GupiaApp) getApplication()).plugins().plugins().size()
+                + " plugin(s) loaded. Manage built-in and external plugins.");
     }
 
     private void saveSigning() {
