@@ -52,4 +52,12 @@
     <string name="install_unknown_sources">Allow Gupia to install unknown apps, then try again.</string>
     <string name="error">Error</string>
     <string name="ok">OK</string>
+    <string name="plugins">Plugins</string>
+    <string name="manage_plugins">Manage plugins</string>
+    <string name="install_plugin">Install plugin folder</string>
+    <string name="reload_plugins">Reload plugins</string>
+    <string name="run">Run</string>
+    <string name="clear">Clear</string>
+    <string name="command_hint">Enter a shell command</string>
+    <string name="shell">Shell</string>
 </resources>

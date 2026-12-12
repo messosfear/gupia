@@ -68,6 +68,9 @@ jobs:
             adb shell appops set dev.gupia.ide MANAGE_EXTERNAL_STORAGE allow || true
             adb shell am start -W -n dev.gupia.ide/.MainActivity
             sleep 4
+            # A cold emulator occasionally shows a Pixel Launcher ANR over Gupia.
+            python3 "$GITHUB_WORKSPACE/scripts/emulator_tap_text.py" "Close app" || true
+            sleep 2
             adb exec-out screencap -p > "$GITHUB_WORKSPACE/screenshots/01-main.png"
 
 
@@ -89,6 +92,22 @@ jobs:
             adb shell input swipe 300 650 300 650 1200 || true
             sleep 2
             adb exec-out screencap -p > "$GITHUB_WORKSPACE/screenshots/05-long-press.png"
+
+            # Open the plugin manager and the shell plugin command.
+            adb shell input keyevent 4 || true
+            sleep 1
+            adb shell input tap 980 180
+            sleep 1
+            python3 "$GITHUB_WORKSPACE/scripts/emulator_tap_text.py" "Plugins" || true
+            sleep 2
+            adb exec-out screencap -p > "$GITHUB_WORKSPACE/screenshots/06-plugins.png"
+            adb shell input keyevent 4 || true
+            sleep 1
+            adb shell input tap 980 180
+            sleep 1
+            python3 "$GITHUB_WORKSPACE/scripts/emulator_tap_text.py" "Open shell" || true
+            sleep 2
+            adb exec-out screencap -p > "$GITHUB_WORKSPACE/screenshots/07-shell.png"
 
             adb shell dumpsys window | grep -E 'mCurrentFocus|mFocusedApp' || true
 

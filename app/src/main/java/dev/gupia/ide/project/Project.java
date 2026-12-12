@@ -39,6 +39,7 @@ public final class Project {
     public final List<File> libraryManifests = new ArrayList<>();
     public final Set<String> extraRPackages = new LinkedHashSet<>();
     public final List<Dependency> dependencies = new ArrayList<>();
+    public final List<String> loadWarnings = new ArrayList<>();
 
     public File buildDir() {
         return new File(root, ".gupia/build");

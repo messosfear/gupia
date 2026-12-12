@@ -57,6 +57,8 @@ import dev.gupia.ide.build.BuildEngine;
 import dev.gupia.ide.build.BuildListener;
 import dev.gupia.ide.editor.CodeEditorView;
 import dev.gupia.ide.lang.JavaLanguageServer;
+import dev.gupia.ide.plugin.PluginCommand;
+import dev.gupia.ide.plugin.PluginCommandContext;
 import dev.gupia.ide.project.Project;
 import dev.gupia.ide.project.ProjectLoader;
 import dev.gupia.ide.toolchain.AndroidToolchain;
@@ -99,8 +101,13 @@ public class EditorActivity extends AppCompatActivity {
     private CodeEditorView editor;
     private Tab activeTab;
     private final Map<String, Tab> tabs = new LinkedHashMap<>();
+    private final Map<Integer, PluginCommand> pluginCommands = new LinkedHashMap<>();
     private final SpannableStringBuilder consoleBuffer = new SpannableStringBuilder();
     private final Handler handler = new Handler(Looper.getMainLooper());
+    private final List<String> pendingConsoleLines = new ArrayList<>();
+    private final Object consoleQueueLock = new Object();
+    private final Runnable consoleFlushRunnable = this::flushConsoleQueue;
+    private boolean consoleFlushScheduled;
     private boolean building;
     private boolean consoleVisible;
     private File lastApk;
@@ -144,6 +151,7 @@ public class EditorActivity extends AppCompatActivity {
         projectSubtitle.setText(root.getAbsolutePath());
 
         toolbar.inflateMenu(R.menu.menu_editor);
+        addPluginCommands();
         toolbar.setNavigationOnClickListener(v -> drawer.openDrawer(GravityCompat.START));
         toolbar.setOnMenuItemClickListener(this::onMenu);
 
@@ -166,10 +174,7 @@ public class EditorActivity extends AppCompatActivity {
         findViewById(R.id.new_file).setOnClickListener(v -> newFileDialog(currentDirectory()));
         findViewById(R.id.new_folder).setOnClickListener(v -> newFolderDialog(currentDirectory()));
         findViewById(R.id.refresh_tree).setOnClickListener(v -> refreshTree());
-        findViewById(R.id.console_clear).setOnClickListener(v -> {
-            consoleBuffer.clear();
-            consoleText.setText("");
-        });
+        findViewById(R.id.console_clear).setOnClickListener(v -> clearConsole());
         findViewById(R.id.console_close).setOnClickListener(v -> hideConsole());
         buildCancel = findViewById(R.id.console_cancel);
         buildCancel.setOnClickListener(v -> cancelBuild());
@@ -216,6 +221,11 @@ public class EditorActivity extends AppCompatActivity {
 
     private boolean onMenu(MenuItem item) {
         int id = item.getItemId();
+        PluginCommand pluginCommand = pluginCommands.get(id);
+        if (pluginCommand != null) {
+            runPluginCommand(pluginCommand);
+            return true;
+        }
         if (id == R.id.action_save) {
             saveCurrent();
             return true;
@@ -264,6 +274,10 @@ public class EditorActivity extends AppCompatActivity {
             indexProject();
             return true;
         }
+        if (id == R.id.action_plugins) {
+            startActivity(new Intent(this, PluginsActivity.class));
+            return true;
+        }
         if (id == R.id.action_settings) {
             startActivity(new Intent(this, SettingsActivity.class));
             return true;
@@ -286,6 +300,40 @@ public class EditorActivity extends AppCompatActivity {
             build.setEnabled(!building);
         }
         return super.onPrepareOptionsMenu(menu);
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        refreshPluginCommands();
+    }
+
+    private void refreshPluginCommands() {
+        if (toolbar == null) {
+            return;
+        }
+        for (Integer id : pluginCommands.keySet()) {
+            toolbar.getMenu().removeItem(id);
+        }
+        pluginCommands.clear();
+        addPluginCommands();
+    }
+
+    private void addPluginCommands() {
+        int id = 0x01000000;
+        for (PluginCommand command : ((GupiaApp) getApplication()).plugins().commands()) {
+            int itemId = id++;
+            toolbar.getMenu().add(Menu.NONE, itemId, 100, command.title());
+            pluginCommands.put(itemId, command);
+        }
+    }
+
+    private void runPluginCommand(PluginCommand command) {
+        try {
+            command.run(new PluginCommandContext(this, root));
+        } catch (Exception error) {
+            UiUtils.toast(this, "Plugin command failed: " + error.getMessage());
+        }
     }
 
     private void loadProject() {
@@ -367,6 +415,7 @@ public class EditorActivity extends AppCompatActivity {
         }
         CodeEditorView view = new CodeEditorView(this);
         view.setLanguageServer(languageServer);
+        view.setProjectRoot(root);
         view.setFontSize(Prefs.fontSize(this));
         view.setShowLineNumbers(Prefs.lineNumbers(this));
         view.setEditorListener(new CodeEditorView.Listener() {
@@ -582,6 +631,11 @@ public class EditorActivity extends AppCompatActivity {
     }
 
     private void appendConsole(String line) {
+        appendConsoleLine(line);
+        refreshConsole();
+    }
+
+    private void appendConsoleLine(String line) {
         int start = consoleBuffer.length();
         consoleBuffer.append(line == null ? "" : line).append('\n');
         String lower = line == null ? "" : line.toLowerCase();
@@ -597,8 +651,57 @@ public class EditorActivity extends AppCompatActivity {
         if (consoleBuffer.length() > 200000) {
             consoleBuffer.delete(0, 50000);
         }
+    }
+
+    private void refreshConsole() {
         consoleText.setText(consoleBuffer);
         consoleScroll.post(() -> consoleScroll.fullScroll(View.FOCUS_DOWN));
+    }
+
+    private void clearConsole() {
+        synchronized (consoleQueueLock) {
+            pendingConsoleLines.clear();
+            consoleFlushScheduled = false;
+        }
+        handler.removeCallbacks(consoleFlushRunnable);
+        consoleBuffer.clear();
+        consoleText.setText("");
+    }
+
+    /**
+     * Called from the build worker. Logs are coalesced so a chatty compiler
+     * cannot flood the main looper with one UI update per line.
+     */
+    private void postConsole(String line) {
+        synchronized (consoleQueueLock) {
+            pendingConsoleLines.add(line == null ? "" : line);
+            if (consoleFlushScheduled) {
+                return;
+            }
+            consoleFlushScheduled = true;
+        }
+        handler.postDelayed(consoleFlushRunnable, 50);
+    }
+
+    private void flushConsoleQueue() {
+        List<String> lines;
+        synchronized (consoleQueueLock) {
+            consoleFlushScheduled = false;
+            if (pendingConsoleLines.isEmpty()) {
+                return;
+            }
+            lines = new ArrayList<>(pendingConsoleLines);
+            pendingConsoleLines.clear();
+        }
+        for (String line : lines) {
+            appendConsoleLine(line);
+        }
+        refreshConsole();
+    }
+
+    private void flushConsoleQueueNow() {
+        handler.removeCallbacks(consoleFlushRunnable);
+        flushConsoleQueue();
     }
 
     private void buildProject(boolean installAfter) {
@@ -614,8 +717,7 @@ public class EditorActivity extends AppCompatActivity {
             return;
         }
         showConsole();
-        consoleBuffer.clear();
-        consoleText.setText("");
+        clearConsole();
         appendConsole("> Building " + project.name);
         building = true;
         cancelRequested = false;
@@ -623,16 +725,17 @@ public class EditorActivity extends AppCompatActivity {
         buildProgress.setProgress(0);
         updateBuildControls();
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-        ((GupiaApp) getApplication()).background().execute(() -> {
+        ((GupiaApp) getApplication()).buildExecutor().execute(() -> {
             try {
                 Project fresh = ProjectLoader.load(root);
                 AndroidToolchain toolchain = ((GupiaApp) getApplication()).toolchain();
                 if (!toolchain.isReady()) {
-                    runOnUiThread(() -> appendConsole("Extracting bundled toolchain…"));
-                    toolchain.installIfNeeded((message, percent) -> runOnUiThread(() -> {
-                        appendConsole(message);
-                        buildProgress.setProgress(Math.min(10, percent / 10));
-                    }));
+                    postConsole("Extracting bundled toolchain…");
+                    toolchain.installIfNeeded((message, percent) -> {
+                        postConsole(message);
+                        handler.post(() -> buildProgress.setProgress(
+                                Math.min(10, percent / 10)));
+                    });
                 }
                 if (cancelRequested) {
                     runOnUiThread(this::showBuildCancelled);
@@ -642,11 +745,12 @@ public class EditorActivity extends AppCompatActivity {
                 try {
                     signing = KeyStoreManager.userConfig(EditorActivity.this);
                 } catch (Exception e) {
-                    runOnUiThread(() -> appendConsole("Keystore problem: " + e.getMessage()
-                            + " — falling back to the debug key"));
+                    postConsole("Keystore problem: " + e.getMessage()
+                            + " — falling back to the debug key");
                     signing = KeyStoreManager.defaultConfig(EditorActivity.this);
                 }
-                BuildEngine engine = new BuildEngine(toolchain, signing, getCacheDir());
+                BuildEngine engine = new BuildEngine(toolchain, signing, getCacheDir(),
+                        Prefs.ecjProceedOnError(this));
                 activeBuild = engine;
                 if (cancelRequested) {
                     engine.cancel();
@@ -654,20 +758,19 @@ public class EditorActivity extends AppCompatActivity {
                 engine.build(fresh, new BuildListener() {
                     @Override
                     public void onLog(String line) {
-                        runOnUiThread(() -> appendConsole(line));
+                        postConsole(line);
                     }
 
                     @Override
                     public void onStep(String name, int percent) {
-                        runOnUiThread(() -> {
-                            buildProgress.setProgress(percent);
-                            appendConsole("[" + percent + "%] " + name);
-                        });
+                        postConsole("[" + percent + "%] " + name);
+                        handler.post(() -> buildProgress.setProgress(percent));
                     }
 
                     @Override
                     public void onSuccess(File apk, String summary) {
                         runOnUiThread(() -> {
+                            flushConsoleQueueNow();
                             completeBuild();
                             lastApk = apk;
                             appendConsole(summary);
@@ -682,6 +785,7 @@ public class EditorActivity extends AppCompatActivity {
                     @Override
                     public void onFailure(Exception error) {
                         runOnUiThread(() -> {
+                            flushConsoleQueueNow();
                             completeBuild();
                             if (error instanceof BuildCancelledException) {
                                 reportCancelled();
@@ -694,6 +798,7 @@ public class EditorActivity extends AppCompatActivity {
             } catch (Exception e) {
                 runOnUiThread(() -> {
                     boolean cancelled = cancelRequested || e instanceof InterruptedException;
+                    flushConsoleQueueNow();
                     completeBuild();
                     if (cancelled) {
                         reportCancelled();
@@ -1125,6 +1230,12 @@ public class EditorActivity extends AppCompatActivity {
         if (Prefs.autoSave(this) && !building) {
             saveAll();
         }
+    }
+
+    @Override
+    protected void onDestroy() {
+        handler.removeCallbacks(consoleFlushRunnable);
+        super.onDestroy();
     }
 
     private int dp(int value) {

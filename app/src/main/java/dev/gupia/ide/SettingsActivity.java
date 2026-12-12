@@ -39,10 +39,12 @@ public class SettingsActivity extends AppCompatActivity {
     private TextView sdkValue;
     private TextView toolchainStatus;
     private TextView keystoreValue;
+    private TextView pluginStatus;
     private TextView fontSizeValue;
     private SeekBar fontSize;
     private MaterialSwitch autoSave;
     private MaterialSwitch lineNumbers;
+    private MaterialSwitch ecjProceedOnError;
     private Spinner javaLevel;
     private TextInputEditText storePassword;
     private TextInputEditText keyAlias;
@@ -118,10 +120,12 @@ public class SettingsActivity extends AppCompatActivity {
         sdkValue = findViewById(R.id.sdk_value);
         toolchainStatus = findViewById(R.id.toolchain_status);
         keystoreValue = findViewById(R.id.keystore_value);
+        pluginStatus = findViewById(R.id.plugin_status);
         fontSizeValue = findViewById(R.id.font_size_value);
         fontSize = findViewById(R.id.font_size);
         autoSave = findViewById(R.id.auto_save);
         lineNumbers = findViewById(R.id.line_numbers);
+        ecjProceedOnError = findViewById(R.id.ecj_proceed_on_error);
         javaLevel = findViewById(R.id.java_level);
         storePassword = findViewById(R.id.store_password);
         keyAlias = findViewById(R.id.key_alias);
@@ -146,6 +150,8 @@ public class SettingsActivity extends AppCompatActivity {
         });
         findViewById(R.id.install_toolchain).setOnClickListener(v -> installToolchain());
         findViewById(R.id.save_signing).setOnClickListener(v -> saveSigning());
+        findViewById(R.id.manage_plugins).setOnClickListener(v ->
+                startActivity(new Intent(this, PluginsActivity.class)));
 
         ArrayAdapter<String> levels = new ArrayAdapter<>(this,
                 android.R.layout.simple_spinner_dropdown_item,
@@ -186,8 +192,18 @@ public class SettingsActivity extends AppCompatActivity {
                 Prefs.setAutoSave(this, isChecked));
         lineNumbers.setOnCheckedChangeListener((buttonView, isChecked) ->
                 Prefs.setLineNumbers(this, isChecked));
+        ecjProceedOnError.setOnCheckedChangeListener((buttonView, isChecked) ->
+                Prefs.setEcjProceedOnError(this, isChecked));
 
         updateValues();
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        if (pluginStatus != null) {
+            updateValues();
+        }
     }
 
     private void updateValues() {
@@ -209,8 +225,11 @@ public class SettingsActivity extends AppCompatActivity {
         fontSizeValue.setText(size + " sp");
         autoSave.setChecked(Prefs.autoSave(this));
         lineNumbers.setChecked(Prefs.lineNumbers(this));
+        ecjProceedOnError.setChecked(Prefs.ecjProceedOnError(this));
         javaLevel.setSelection(Prefs.javaLevel(this) >= 8 ? 1 : 0);
         keyAlias.setText(Prefs.keyAlias(this));
+        pluginStatus.setText(((GupiaApp) getApplication()).plugins().plugins().size()
+                + " plugin(s) installed. Manage built-in and external plugins.");
     }
 
     private void saveSigning() {

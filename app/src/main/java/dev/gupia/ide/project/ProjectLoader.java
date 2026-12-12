@@ -6,14 +6,11 @@ import org.w3c.dom.Node;
 import org.w3c.dom.NodeList;
 
 import java.io.File;
-import java.io.FileInputStream;
 import java.io.IOException;
-import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
-import java.util.Properties;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -50,7 +47,9 @@ public final class ProjectLoader {
         }
         if (new File(root, ".classpath").isFile()
                 || new File(root, "project.properties").isFile()
-                || new File(root, "default.properties").isFile()) {
+                || new File(root, "default.properties").isFile()
+                || (new File(root, "AndroidManifest.xml").isFile()
+                && new File(root, "src").isDirectory())) {
             return ProjectType.ECLIPSE;
         }
         return ProjectType.GRADLE;
@@ -98,37 +97,26 @@ public final class ProjectLoader {
     }
 
     private static void loadLibraries(Project project, Set<String> loaded) throws IOException {
-        File properties = new File(project.root, "project.properties");
-        if (!properties.isFile()) {
-            properties = new File(project.root, "default.properties");
-        }
-        if (!properties.isFile()) {
-            return;
-        }
-        Properties values = new Properties();
-        try (InputStream in = new FileInputStream(properties)) {
-            values.load(in);
-        } catch (IOException ignored) {
-            return;
-        }
-        List<String> keys = new ArrayList<>();
-        for (String key : values.stringPropertyNames()) {
-            if (key.startsWith("android.library.reference.")) {
-                keys.add(key);
+        List<LibraryReference> references = new ArrayList<>();
+        for (String name : new String[]{"project.properties", "default.properties"}) {
+            File properties = new File(project.root, name);
+            if (!properties.isFile()) {
+                continue;
             }
+            references.addAll(readLibraryReferences(properties));
         }
-        keys.sort((left, right) -> Integer.compare(referenceIndex(left),
-                referenceIndex(right)));
-        for (String key : keys) {
-            String value = values.getProperty(key, "").trim();
+        // ADT tools often write several references with the same
+        // android.library.reference.1 key. Properties.load would keep only the
+        // last one, so read the files line by line instead.
+        references.sort((left, right) -> Integer.compare(left.index, right.index));
+        for (LibraryReference reference : references) {
+            String value = cleanLibraryReference(reference.value);
             if (value.isEmpty()) {
                 continue;
             }
-            File libraryRoot = new File(value);
-            if (!libraryRoot.isAbsolute()) {
-                libraryRoot = new File(project.root, value);
-            }
+            File libraryRoot = resolveLibraryRoot(project, value);
             if (!libraryRoot.isDirectory()) {
+                project.loadWarnings.add("Library not found: " + value);
                 continue;
             }
             Project library = load(libraryRoot, loaded);
@@ -136,6 +124,160 @@ public final class ProjectLoader {
                 mergeLibrary(project, library);
             }
         }
+    }
+
+    private static List<LibraryReference> readLibraryReferences(File file) {
+        List<LibraryReference> references = new ArrayList<>();
+        String text;
+        try {
+            text = FileUtils.readText(file);
+        } catch (IOException e) {
+            return references;
+        }
+        if (text.startsWith("\uFEFF")) {
+            text = text.substring(1);
+        }
+        StringBuilder logical = new StringBuilder();
+        for (String raw : text.split("\r?\n", -1)) {
+            String line = raw;
+            if (logical.length() == 0) {
+                String trimmed = line.trim();
+                if (trimmed.isEmpty() || trimmed.startsWith("#")
+                        || trimmed.startsWith("!")) {
+                    continue;
+                }
+            }
+            if (endsWithContinuation(line)) {
+                logical.append(line, 0, line.length() - 1);
+                continue;
+            }
+            logical.append(line);
+            parseLibraryLine(logical.toString(), references);
+            logical.setLength(0);
+        }
+        if (logical.length() > 0) {
+            parseLibraryLine(logical.toString(), references);
+        }
+        return references;
+    }
+
+    private static boolean endsWithContinuation(String line) {
+        int backslashes = 0;
+        for (int i = line.length() - 1; i >= 0 && line.charAt(i) == '\\'; i--) {
+            backslashes++;
+        }
+        return backslashes % 2 == 1;
+    }
+
+    private static void parseLibraryLine(String line, List<LibraryReference> references) {
+        String trimmed = line.trim();
+        if (trimmed.isEmpty() || trimmed.startsWith("#") || trimmed.startsWith("!")) {
+            return;
+        }
+        int separator = trimmed.indexOf('=');
+        if (separator < 0) {
+            separator = trimmed.indexOf(':');
+        }
+        if (separator < 0) {
+            return;
+        }
+        String key = trimmed.substring(0, separator).trim();
+        if (!key.startsWith("android.library.reference.")) {
+            return;
+        }
+        String value = trimmed.substring(separator + 1).trim();
+        if (!value.isEmpty()) {
+            references.add(new LibraryReference(referenceIndex(key), value));
+        }
+    }
+
+    private static final class LibraryReference {
+        final int index;
+        final String value;
+
+        LibraryReference(int index, String value) {
+            this.index = index;
+            this.value = value;
+        }
+    }
+
+    private static String cleanLibraryReference(String value) {
+        if (value == null) {
+            return "";
+        }
+        String result = value.trim();
+        if (result.length() >= 2) {
+            char first = result.charAt(0);
+            char last = result.charAt(result.length() - 1);
+            if ((first == '"' && last == '"') || (first == '\'' && last == '\'')) {
+                result = result.substring(1, result.length() - 1).trim();
+            }
+        }
+        return result;
+    }
+
+    private static File resolveLibraryRoot(Project project, String value) {
+        File direct = new File(value);
+        if (direct.isAbsolute()) {
+            File found = existingDirectory(direct);
+            if (found != null) {
+                return found;
+            }
+            // ADT projects often store /sdcard/... while the app-visible
+            // primary storage path is /storage/emulated/0/...
+            for (String alternate : storageAliases(value)) {
+                found = existingDirectory(new File(alternate));
+                if (found != null) {
+                    return found;
+                }
+            }
+            return direct;
+        }
+        File relative = new File(project.root, value);
+        File found = existingDirectory(relative);
+        if (found != null) {
+            return found;
+        }
+        File parent = project.root.getParentFile();
+        if (parent != null) {
+            File sibling = new File(parent, value);
+            found = existingDirectory(sibling);
+            if (found != null) {
+                return found;
+            }
+        }
+        return relative;
+    }
+
+    private static File existingDirectory(File file) {
+        if (!file.isDirectory()) {
+            return null;
+        }
+        try {
+            return file.getCanonicalFile();
+        } catch (IOException ignored) {
+            return file.getAbsoluteFile();
+        }
+    }
+
+    static List<String> storageAliases(String path) {
+        String[] prefixes = {
+                "/sdcard",
+                "/mnt/sdcard",
+                "/storage/self/primary",
+                "/storage/emulated/legacy"
+        };
+        List<String> alternatives = new ArrayList<>();
+        for (String prefix : prefixes) {
+            if (path.equals(prefix) || path.startsWith(prefix + "/")) {
+                alternatives.add("/storage/emulated/0" + path.substring(prefix.length()));
+            }
+        }
+        String primary = "/storage/emulated/0";
+        if (path.equals(primary) || path.startsWith(primary + "/")) {
+            alternatives.add("/sdcard" + path.substring(primary.length()));
+        }
+        return alternatives;
     }
 
     private static int referenceIndex(String key) {
@@ -157,6 +299,23 @@ public final class ProjectLoader {
         addAllUnique(project.assetDirs, library.assetDirs);
         addAllUnique(project.jniLibDirs, library.jniLibDirs);
         addAllUnique(project.libJars, library.libJars);
+        // Library folders often contain ADT-style src/res folders even when a
+        // build.gradle file makes the project look Gradle-based.
+        addIfDir(project.sourceDirs, new File(library.root, "src/main/java"));
+        addIfDir(project.sourceDirs, new File(library.root, "src/main/kotlin"));
+        if (!new File(library.root, "src/main/java").isDirectory()
+                && !new File(library.root, "src/main/kotlin").isDirectory()) {
+            addIfDir(project.sourceDirs, new File(library.root, "src"));
+        }
+        addIfDir(project.resDirs, new File(library.root, "src/main/res"));
+        addIfDir(project.resDirs, new File(library.root, "res"));
+        addIfDir(project.assetDirs, new File(library.root, "src/main/assets"));
+        addIfDir(project.assetDirs, new File(library.root, "assets"));
+        addIfDir(project.jniLibDirs, new File(library.root, "src/main/jniLibs"));
+        addIfDir(project.jniLibDirs, new File(library.root, "jniLibs"));
+        if (library.sourceDirs.isEmpty()) {
+            addIfDir(project.sourceDirs, library.root);
+        }
         addAllUnique(project.localAars, library.localAars);
         addAllUnique(project.dependencies, library.dependencies);
         for (File manifest : library.libraryManifests) {
@@ -174,6 +333,7 @@ public final class ProjectLoader {
             project.extraRPackages.add(library.packageName);
         }
         project.extraRPackages.addAll(library.extraRPackages);
+        project.loadWarnings.addAll(library.loadWarnings);
     }
 
     private static <T> void addAllUnique(List<T> target, List<T> values) {
@@ -223,6 +383,20 @@ public final class ProjectLoader {
         addIfDir(project.assetDirs, new File(module, "src/main/assets"));
         addIfDir(project.jniLibDirs, new File(module, "src/main/jniLibs"));
         addIfDir(project.sourceDirs, new File(module, "src/main/kotlin"));
+        // Hybrid projects can have a build.gradle file but ADT-style folders.
+        if (!new File(module, "src/main/java").isDirectory()
+                && !new File(module, "src/main/kotlin").isDirectory()) {
+            addIfDir(project.sourceDirs, new File(module, "src"));
+        }
+        if (!new File(module, "src/main/res").isDirectory()) {
+            addIfDir(project.resDirs, new File(module, "res"));
+        }
+        if (!new File(module, "src/main/assets").isDirectory()) {
+            addIfDir(project.assetDirs, new File(module, "assets"));
+        }
+        if (!new File(module, "src/main/jniLibs").isDirectory()) {
+            addIfDir(project.jniLibDirs, new File(module, "jniLibs"));
+        }
 
         // A small amount of flavor support: pick up other src/<variant>/java folders.
         File src = new File(module, "src");
@@ -307,6 +481,9 @@ public final class ProjectLoader {
         project.type = ProjectType.ECLIPSE;
         project.name = root.getName();
         project.manifest = new File(root, "AndroidManifest.xml");
+        if (!project.manifest.isFile()) {
+            project.manifest = new File(root, "src/main/AndroidManifest.xml");
+        }
 
         File classpath = new File(root, ".classpath");
         if (classpath.isFile()) {
