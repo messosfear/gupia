@@ -13,6 +13,7 @@ import dev.gupia.ide.util.Prefs;
 public class GupiaApp extends Application {
 
     private ExecutorService background;
+    private ExecutorService buildExecutor;
     private AndroidToolchain toolchain;
     private PluginManager plugins;
 
@@ -20,6 +21,7 @@ public class GupiaApp extends Application {
     public void onCreate() {
         super.onCreate();
         background = Executors.newFixedThreadPool(3);
+        buildExecutor = Executors.newSingleThreadExecutor();
         toolchain = new AndroidToolchain(this);
         plugins = new PluginManager(this);
         plugins.load();
@@ -28,6 +30,10 @@ public class GupiaApp extends Application {
 
     public ExecutorService background() {
         return background;
+    }
+
+    public ExecutorService buildExecutor() {
+        return buildExecutor;
     }
 
     public AndroidToolchain toolchain() {
