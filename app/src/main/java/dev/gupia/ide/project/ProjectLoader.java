@@ -106,7 +106,12 @@ public final class ProjectLoader {
             if (!properties.isFile()) {
                 continue;
             }
-            String text = FileUtils.readText(properties);
+            String text;
+            try {
+                text = FileUtils.readText(properties);
+            } catch (IOException e) {
+                continue;
+            }
             if (text.startsWith("\uFEFF")) {
                 text = text.substring(1);
             }
