@@ -31,13 +31,20 @@ public final class BuildEngine {
     private final BuildTools tools;
     private final SigningConfig signing;
     private final File cacheDir;
+    private final boolean proceedOnError;
     private final AtomicBoolean cancelled = new AtomicBoolean(false);
     private volatile Thread worker;
 
     public BuildEngine(BuildTools tools, SigningConfig signing, File cacheDir) {
+        this(tools, signing, cacheDir, false);
+    }
+
+    public BuildEngine(BuildTools tools, SigningConfig signing, File cacheDir,
+                       boolean proceedOnError) {
         this.tools = tools;
         this.signing = signing;
         this.cacheDir = cacheDir;
+        this.proceedOnError = proceedOnError;
     }
 
     public void cancel() {
@@ -132,11 +139,20 @@ public final class BuildEngine {
                     + "and dx do not support Java 8.");
         }
         step(listener, "Compiling Java", 35);
-        log(logger, "ecj: " + sources.size() + " source files");
+        log(logger, "ecj: " + sources.size() + " source files"
+                + (proceedOnError ? " (-proceedOnError)" : ""));
         boolean ok = EcjCompiler.compile(tools.ecjClassLoader(), tools.androidJar(project.compileSdk),
-                tools.lambdaStubs(), project.allJars(), sources, classesDir, level, logger);
-        if (!ok) {
+                tools.lambdaStubs(), project.allJars(), sources, classesDir, level,
+                proceedOnError, logger);
+        if (!ok && !proceedOnError) {
             throw new ToolException("Java compilation failed. See the output above.");
+        }
+        if (!ok) {
+            if (FileUtils.find(classesDir, ".class", 200).isEmpty()) {
+                throw new ToolException("Java compilation failed and no class files were produced.");
+            }
+            log(logger, "Warning: ECJ reported errors. Continuing because "
+                    + "-proceedOnError is enabled; the APK may be incomplete.");
         }
         checkCancelled();
 

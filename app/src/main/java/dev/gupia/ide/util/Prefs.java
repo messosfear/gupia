@@ -20,6 +20,7 @@ public final class Prefs {
     private static final String KEY_AUTO_SAVE = "auto_save";
     private static final String KEY_SHOW_LINE_NUMBERS = "line_numbers";
     private static final String KEY_DISABLED_PLUGINS = "disabled_plugins";
+    private static final String KEY_ECJ_PROCEED_ON_ERROR = "ecj_proceed_on_error";
 
     private Prefs() {
     }
@@ -84,6 +85,14 @@ public final class Prefs {
 
     public static void setAutoSave(Context context, boolean value) {
         get(context).edit().putBoolean(KEY_AUTO_SAVE, value).apply();
+    }
+
+    public static boolean ecjProceedOnError(Context context) {
+        return get(context).getBoolean(KEY_ECJ_PROCEED_ON_ERROR, false);
+    }
+
+    public static void setEcjProceedOnError(Context context, boolean value) {
+        get(context).edit().putBoolean(KEY_ECJ_PROCEED_ON_ERROR, value).apply();
     }
 
     public static boolean lineNumbers(Context context) {

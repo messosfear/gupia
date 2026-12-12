@@ -694,7 +694,8 @@ public class EditorActivity extends AppCompatActivity {
                             + " — falling back to the debug key"));
                     signing = KeyStoreManager.defaultConfig(EditorActivity.this);
                 }
-                BuildEngine engine = new BuildEngine(toolchain, signing, getCacheDir());
+                BuildEngine engine = new BuildEngine(toolchain, signing, getCacheDir(),
+                        Prefs.ecjProceedOnError(this));
                 activeBuild = engine;
                 if (cancelRequested) {
                     engine.cancel();

@@ -143,6 +143,22 @@
                 android:textColor="@color/gupia_text_dim"
                 android:textSize="11sp" />
 
+            <com.google.android.material.materialswitch.MaterialSwitch
+                android:id="@+id/ecj_proceed_on_error"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:text="Continue after Java errors (-proceedOnError)"
+                android:textColor="@color/gupia_text" />
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:text="Passes ECJ's -proceedOnError flag and keeps going when class files were produced. The APK may be incomplete or crash at runtime."
+                android:textColor="@color/gupia_text_dim"
+                android:textSize="11sp" />
+
             <TextView
                 style="@style/SettingsHeader"
                 android:layout_marginTop="24dp"
