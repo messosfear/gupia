@@ -3,7 +3,9 @@ package dev.gupia.ide.build;
 import java.io.File;
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 import dev.gupia.ide.project.DependencyResolver;
@@ -83,6 +85,12 @@ public final class BuildEngine {
         log(logger, "Project: " + project.name + " (" + project.type.label + ")");
         log(logger, "Package: " + project.packageName + "  minSdk " + project.minSdk
                 + "  targetSdk " + project.targetSdk);
+        for (String warning : project.loadWarnings) {
+            log(logger, "Warning: " + warning);
+        }
+        for (Project library : project.libraryProjects) {
+            log(logger, "Library: " + library.root.getAbsolutePath());
+        }
         checkCancelled();
 
         File buildDir = project.buildDir();
@@ -160,8 +168,12 @@ public final class BuildEngine {
     }
 
     private List<File> collectSources(Project project, File genDir) {
+        Set<File> dirs = new LinkedHashSet<>(project.sourceDirs);
+        for (Project library : project.libraryProjects) {
+            dirs.addAll(library.sourceDirs);
+        }
         List<File> sources = new ArrayList<>();
-        for (File dir : project.sourceDirs) {
+        for (File dir : dirs) {
             if (dir.isDirectory()) {
                 sources.addAll(FileUtils.find(dir, ".java", 20000));
             }

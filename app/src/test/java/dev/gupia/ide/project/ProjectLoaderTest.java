@@ -88,4 +88,49 @@ public class ProjectLoaderTest {
         assertTrue(loaded.sourceDirs.contains(new File(library.root, "src")));
     }
 
+
+    @Test
+    public void loadsPlainAdtLibraryWithoutProjectMetadata() throws Exception {
+        File workspace = temporaryFolder.newFolder("workspace-plain-library");
+        Project app = ProjectCreator.create(workspace, "PlainApp", "com.example.plain",
+                ProjectType.ECLIPSE);
+        File library = new File(workspace, "PlainLib");
+        dev.gupia.ide.util.FileUtils.writeText(new File(library, "AndroidManifest.xml"),
+                "<manifest xmlns:android=\"http://schemas.android.com/apk/res/android\" "
+                        + "package=\"sleepchild.baseact\" />\n");
+        dev.gupia.ide.util.FileUtils.writeText(
+                new File(library, "src/sleepchild/baseact/BaseActivity.java"),
+                "package sleepchild.baseact; public class BaseActivity {}\n");
+        dev.gupia.ide.util.FileUtils.writeText(new File(app.root, "project.properties"),
+                "target=android-35\nandroid.library.reference.1=../PlainLib\n");
+
+        Project loaded = ProjectLoader.load(app.root);
+
+        assertEquals(1, loaded.libraryProjects.size());
+        assertTrue(loaded.sourceDirs.contains(new File(library, "src")));
+    }
+
+    @Test
+    public void loadsAdtSourceFoldersFromHybridGradleLibrary() throws Exception {
+        File workspace = temporaryFolder.newFolder("workspace-hybrid-library");
+        Project app = ProjectCreator.create(workspace, "HybridApp", "com.example.hybrid",
+                ProjectType.ECLIPSE);
+        File library = new File(workspace, "HybridLib");
+        dev.gupia.ide.util.FileUtils.writeText(new File(library, "build.gradle"),
+                "plugins { id 'com.android.library' }\n");
+        dev.gupia.ide.util.FileUtils.writeText(new File(library, "AndroidManifest.xml"),
+                "<manifest xmlns:android=\"http://schemas.android.com/apk/res/android\" "
+                        + "package=\"sleepchild.hybrid\" />\n");
+        dev.gupia.ide.util.FileUtils.writeText(
+                new File(library, "src/sleepchild/hybrid/BaseActivity.java"),
+                "package sleepchild.hybrid; public class BaseActivity {}\n");
+        dev.gupia.ide.util.FileUtils.writeText(new File(app.root, "project.properties"),
+                "target=android-35\nandroid.library.reference.1=../HybridLib\n");
+
+        Project loaded = ProjectLoader.load(app.root);
+
+        assertEquals(1, loaded.libraryProjects.size());
+        assertTrue(loaded.sourceDirs.contains(new File(library, "src")));
+    }
+
 }

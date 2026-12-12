@@ -50,7 +50,9 @@ public final class ProjectLoader {
         }
         if (new File(root, ".classpath").isFile()
                 || new File(root, "project.properties").isFile()
-                || new File(root, "default.properties").isFile()) {
+                || new File(root, "default.properties").isFile()
+                || (new File(root, "AndroidManifest.xml").isFile()
+                && new File(root, "src").isDirectory())) {
             return ProjectType.ECLIPSE;
         }
         return ProjectType.GRADLE;
@@ -124,11 +126,9 @@ public final class ProjectLoader {
             if (value.isEmpty()) {
                 continue;
             }
-            File libraryRoot = new File(value);
-            if (!libraryRoot.isAbsolute()) {
-                libraryRoot = new File(project.root, value);
-            }
+            File libraryRoot = resolveLibraryRoot(project, value);
             if (!libraryRoot.isDirectory()) {
+                project.loadWarnings.add("Library not found: " + value);
                 continue;
             }
             Project library = load(libraryRoot, loaded);
@@ -136,6 +136,25 @@ public final class ProjectLoader {
                 mergeLibrary(project, library);
             }
         }
+    }
+
+    private static File resolveLibraryRoot(Project project, String value) {
+        File direct = new File(value);
+        if (direct.isAbsolute()) {
+            return direct;
+        }
+        File relative = new File(project.root, value);
+        if (relative.isDirectory()) {
+            return relative;
+        }
+        File parent = project.root.getParentFile();
+        if (parent != null) {
+            File sibling = new File(parent, value);
+            if (sibling.isDirectory()) {
+                return sibling;
+            }
+        }
+        return relative;
     }
 
     private static int referenceIndex(String key) {
@@ -157,6 +176,20 @@ public final class ProjectLoader {
         addAllUnique(project.assetDirs, library.assetDirs);
         addAllUnique(project.jniLibDirs, library.jniLibDirs);
         addAllUnique(project.libJars, library.libJars);
+        // Library folders often contain ADT-style src/res folders even when a
+        // build.gradle file makes the project look Gradle-based.
+        addIfDir(project.sourceDirs, new File(library.root, "src/main/java"));
+        addIfDir(project.sourceDirs, new File(library.root, "src/main/kotlin"));
+        if (!new File(library.root, "src/main/java").isDirectory()
+                && !new File(library.root, "src/main/kotlin").isDirectory()) {
+            addIfDir(project.sourceDirs, new File(library.root, "src"));
+        }
+        addIfDir(project.resDirs, new File(library.root, "src/main/res"));
+        addIfDir(project.resDirs, new File(library.root, "res"));
+        addIfDir(project.assetDirs, new File(library.root, "src/main/assets"));
+        addIfDir(project.assetDirs, new File(library.root, "assets"));
+        addIfDir(project.jniLibDirs, new File(library.root, "src/main/jniLibs"));
+        addIfDir(project.jniLibDirs, new File(library.root, "jniLibs"));
         addAllUnique(project.localAars, library.localAars);
         addAllUnique(project.dependencies, library.dependencies);
         for (File manifest : library.libraryManifests) {
@@ -174,6 +207,7 @@ public final class ProjectLoader {
             project.extraRPackages.add(library.packageName);
         }
         project.extraRPackages.addAll(library.extraRPackages);
+        project.loadWarnings.addAll(library.loadWarnings);
     }
 
     private static <T> void addAllUnique(List<T> target, List<T> values) {
@@ -223,6 +257,20 @@ public final class ProjectLoader {
         addIfDir(project.assetDirs, new File(module, "src/main/assets"));
         addIfDir(project.jniLibDirs, new File(module, "src/main/jniLibs"));
         addIfDir(project.sourceDirs, new File(module, "src/main/kotlin"));
+        // Hybrid projects can have a build.gradle file but ADT-style folders.
+        if (!new File(module, "src/main/java").isDirectory()
+                && !new File(module, "src/main/kotlin").isDirectory()) {
+            addIfDir(project.sourceDirs, new File(module, "src"));
+        }
+        if (!new File(module, "src/main/res").isDirectory()) {
+            addIfDir(project.resDirs, new File(module, "res"));
+        }
+        if (!new File(module, "src/main/assets").isDirectory()) {
+            addIfDir(project.assetDirs, new File(module, "assets"));
+        }
+        if (!new File(module, "src/main/jniLibs").isDirectory()) {
+            addIfDir(project.jniLibDirs, new File(module, "jniLibs"));
+        }
 
         // A small amount of flavor support: pick up other src/<variant>/java folders.
         File src = new File(module, "src");
@@ -307,6 +355,9 @@ public final class ProjectLoader {
         project.type = ProjectType.ECLIPSE;
         project.name = root.getName();
         project.manifest = new File(root, "AndroidManifest.xml");
+        if (!project.manifest.isFile()) {
+            project.manifest = new File(root, "src/main/AndroidManifest.xml");
+        }
 
         File classpath = new File(root, ".classpath");
         if (classpath.isFile()) {
