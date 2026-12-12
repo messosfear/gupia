@@ -112,6 +112,53 @@ public class ProjectLoaderTest {
     }
 
     @Test
+    public void loadsDuplicateLibraryKeysFromOnePropertiesFile() throws Exception {
+        File workspace = temporaryFolder.newFolder("workspace-duplicate-keys");
+        Project app = ProjectCreator.create(workspace, "DuplicateApp", "com.example.duplicate",
+                ProjectType.ECLIPSE);
+        Project first = ProjectCreator.create(workspace, "FirstDuplicateLib",
+                "com.example.firstduplicate", ProjectType.ECLIPSE);
+        Project second = ProjectCreator.create(workspace, "SecondDuplicateLib",
+                "com.example.secondduplicate", ProjectType.ECLIPSE);
+        Project third = ProjectCreator.create(workspace, "ThirdDuplicateLib",
+                "com.example.thirdduplicate", ProjectType.ECLIPSE);
+        dev.gupia.ide.util.FileUtils.writeText(new File(app.root, "project.properties"),
+                "target=android-35\n"
+                        + "android.library.reference.1=../FirstDuplicateLib\n"
+                        + "android.library.reference.1=../SecondDuplicateLib\n"
+                        + "android.library.reference.1=../ThirdDuplicateLib\n");
+
+        Project loaded = ProjectLoader.load(app.root);
+
+        assertEquals(3, loaded.libraryProjects.size());
+        assertTrue(loaded.sourceDirs.contains(new File(first.root, "src")));
+        assertTrue(loaded.sourceDirs.contains(new File(second.root, "src")));
+        assertTrue(loaded.sourceDirs.contains(new File(third.root, "src")));
+    }
+
+    @Test
+    public void loadsLibrariesReferencedByNestedLibraryProjects() throws Exception {
+        File workspace = temporaryFolder.newFolder("workspace-nested-library");
+        Project app = ProjectCreator.create(workspace, "NestedApp", "com.example.nested",
+                ProjectType.ECLIPSE);
+        Project parent = ProjectCreator.create(workspace, "ParentLib", "com.example.parent",
+                ProjectType.ECLIPSE);
+        Project child = ProjectCreator.create(workspace, "ChildLib", "com.example.child",
+                ProjectType.ECLIPSE);
+        dev.gupia.ide.util.FileUtils.writeText(new File(app.root, "project.properties"),
+                "target=android-35\nandroid.library.reference.1=../ParentLib\n");
+        dev.gupia.ide.util.FileUtils.writeText(new File(parent.root, "project.properties"),
+                "target=android-35\nandroid.library.reference.1=../ChildLib\n");
+
+        Project loaded = ProjectLoader.load(app.root);
+
+        assertEquals(1, loaded.libraryProjects.size());
+        assertTrue(loaded.sourceDirs.contains(new File(parent.root, "src")));
+        assertTrue(loaded.sourceDirs.contains(new File(child.root, "src")));
+        assertTrue(loaded.resDirs.contains(new File(child.root, "res")));
+    }
+
+    @Test
     public void mapsLegacySdcardPathsToPrimaryStorage() {
         assertEquals(Arrays.asList(
                         "/storage/emulated/0/AppProjects/apcbin/libs/baseact"),

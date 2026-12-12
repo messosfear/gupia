@@ -7,12 +7,10 @@ import org.w3c.dom.NodeList;
 
 import java.io.File;
 import java.io.IOException;
-import java.io.StringReader;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
-import java.util.Properties;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -105,28 +103,11 @@ public final class ProjectLoader {
             if (!properties.isFile()) {
                 continue;
             }
-            String text;
-            try {
-                text = FileUtils.readText(properties);
-            } catch (IOException e) {
-                continue;
-            }
-            if (text.startsWith("\uFEFF")) {
-                text = text.substring(1);
-            }
-            Properties values = new Properties();
-            values.load(new StringReader(text));
-            for (String key : values.stringPropertyNames()) {
-                if (key.startsWith("android.library.reference.")) {
-                    references.add(new LibraryReference(referenceIndex(key),
-                            values.getProperty(key, "").trim()));
-                }
-            }
+            references.addAll(readLibraryReferences(properties));
         }
-        // Both files are valid ADT metadata and can contain different
-        // references. Parse them independently; loading them into one
-        // Properties object would let default.properties overwrite
-        // project.properties.
+        // ADT tools often write several references with the same
+        // android.library.reference.1 key. Properties.load would keep only the
+        // last one, so read the files line by line instead.
         references.sort((left, right) -> Integer.compare(left.index, right.index));
         for (LibraryReference reference : references) {
             String value = cleanLibraryReference(reference.value);
@@ -142,6 +123,71 @@ public final class ProjectLoader {
             if (library != null) {
                 mergeLibrary(project, library);
             }
+        }
+    }
+
+    private static List<LibraryReference> readLibraryReferences(File file) {
+        List<LibraryReference> references = new ArrayList<>();
+        String text;
+        try {
+            text = FileUtils.readText(file);
+        } catch (IOException e) {
+            return references;
+        }
+        if (text.startsWith("\uFEFF")) {
+            text = text.substring(1);
+        }
+        StringBuilder logical = new StringBuilder();
+        for (String raw : text.split("\r?\n", -1)) {
+            String line = raw;
+            if (logical.length() == 0) {
+                String trimmed = line.trim();
+                if (trimmed.isEmpty() || trimmed.startsWith("#")
+                        || trimmed.startsWith("!")) {
+                    continue;
+                }
+            }
+            if (endsWithContinuation(line)) {
+                logical.append(line, 0, line.length() - 1);
+                continue;
+            }
+            logical.append(line);
+            parseLibraryLine(logical.toString(), references);
+            logical.setLength(0);
+        }
+        if (logical.length() > 0) {
+            parseLibraryLine(logical.toString(), references);
+        }
+        return references;
+    }
+
+    private static boolean endsWithContinuation(String line) {
+        int backslashes = 0;
+        for (int i = line.length() - 1; i >= 0 && line.charAt(i) == '\\'; i--) {
+            backslashes++;
+        }
+        return backslashes % 2 == 1;
+    }
+
+    private static void parseLibraryLine(String line, List<LibraryReference> references) {
+        String trimmed = line.trim();
+        if (trimmed.isEmpty() || trimmed.startsWith("#") || trimmed.startsWith("!")) {
+            return;
+        }
+        int separator = trimmed.indexOf('=');
+        if (separator < 0) {
+            separator = trimmed.indexOf(':');
+        }
+        if (separator < 0) {
+            return;
+        }
+        String key = trimmed.substring(0, separator).trim();
+        if (!key.startsWith("android.library.reference.")) {
+            return;
+        }
+        String value = trimmed.substring(separator + 1).trim();
+        if (!value.isEmpty()) {
+            references.add(new LibraryReference(referenceIndex(key), value));
         }
     }
 
