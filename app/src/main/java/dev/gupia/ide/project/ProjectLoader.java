@@ -6,9 +6,8 @@ import org.w3c.dom.Node;
 import org.w3c.dom.NodeList;
 
 import java.io.File;
-import java.io.FileInputStream;
 import java.io.IOException;
-import java.io.InputStream;
+import java.io.StringReader;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -100,17 +99,21 @@ public final class ProjectLoader {
     }
 
     private static void loadLibraries(Project project, Set<String> loaded) throws IOException {
-        File properties = new File(project.root, "project.properties");
-        if (!properties.isFile()) {
-            properties = new File(project.root, "default.properties");
-        }
-        if (!properties.isFile()) {
-            return;
-        }
         Properties values = new Properties();
-        try (InputStream in = new FileInputStream(properties)) {
-            values.load(in);
-        } catch (IOException ignored) {
+        boolean found = false;
+        for (String name : new String[]{"project.properties", "default.properties"}) {
+            File properties = new File(project.root, name);
+            if (!properties.isFile()) {
+                continue;
+            }
+            String text = FileUtils.readText(properties);
+            if (text.startsWith("\uFEFF")) {
+                text = text.substring(1);
+            }
+            values.load(new StringReader(text));
+            found = true;
+        }
+        if (!found) {
             return;
         }
         List<String> keys = new ArrayList<>();
@@ -190,6 +193,9 @@ public final class ProjectLoader {
         addIfDir(project.assetDirs, new File(library.root, "assets"));
         addIfDir(project.jniLibDirs, new File(library.root, "src/main/jniLibs"));
         addIfDir(project.jniLibDirs, new File(library.root, "jniLibs"));
+        if (library.sourceDirs.isEmpty()) {
+            addIfDir(project.sourceDirs, library.root);
+        }
         addAllUnique(project.localAars, library.localAars);
         addAllUnique(project.dependencies, library.dependencies);
         for (File manifest : library.libraryManifests) {
