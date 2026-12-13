@@ -3,10 +3,14 @@ package dev.gupia.ide.build;
 import java.io.File;
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 
+import dev.gupia.ide.project.BuildVariant;
 import dev.gupia.ide.project.DependencyResolver;
+import dev.gupia.ide.project.ManifestMerger;
 import dev.gupia.ide.project.Project;
 import dev.gupia.ide.toolchain.Aapt;
 import dev.gupia.ide.toolchain.ApkPackager;
@@ -29,13 +33,27 @@ public final class BuildEngine {
     private final BuildTools tools;
     private final SigningConfig signing;
     private final File cacheDir;
+    private final boolean proceedOnError;
+    private final BuildVariant variant;
     private final AtomicBoolean cancelled = new AtomicBoolean(false);
     private volatile Thread worker;
 
     public BuildEngine(BuildTools tools, SigningConfig signing, File cacheDir) {
+        this(tools, signing, cacheDir, false, BuildVariant.DEBUG);
+    }
+
+    public BuildEngine(BuildTools tools, SigningConfig signing, File cacheDir,
+                       boolean proceedOnError) {
+        this(tools, signing, cacheDir, proceedOnError, BuildVariant.DEBUG);
+    }
+
+    public BuildEngine(BuildTools tools, SigningConfig signing, File cacheDir,
+                       boolean proceedOnError, BuildVariant variant) {
         this.tools = tools;
         this.signing = signing;
         this.cacheDir = cacheDir;
+        this.proceedOnError = proceedOnError;
+        this.variant = variant == null ? BuildVariant.DEBUG : variant;
     }
 
     public void cancel() {
@@ -83,6 +101,14 @@ public final class BuildEngine {
         log(logger, "Project: " + project.name + " (" + project.type.label + ")");
         log(logger, "Package: " + project.packageName + "  minSdk " + project.minSdk
                 + "  targetSdk " + project.targetSdk);
+        log(logger, "Variant: " + variant.label
+                + (variant.debuggable ? " (debuggable)" : " (not debuggable)"));
+        for (String warning : project.loadWarnings) {
+            log(logger, "Warning: " + warning);
+        }
+        for (Project library : project.libraryProjects) {
+            log(logger, "Library: " + library.root.getAbsolutePath());
+        }
         checkCancelled();
 
         File buildDir = project.buildDir();
@@ -104,6 +130,10 @@ public final class BuildEngine {
         if (project.manifest == null || !project.manifest.isFile()) {
             throw new ToolException("AndroidManifest.xml not found");
         }
+        File variantManifest = new File(buildDir, "variant/AndroidManifest.xml");
+        ManifestMerger.applyDebuggable(project.manifest, variantManifest,
+                variant.debuggable);
+        project.manifest = variantManifest;
 
         step(listener, "Merging assets", 10);
         mergeAssets(project, assetsDir, logger);
@@ -124,11 +154,20 @@ public final class BuildEngine {
                     + "and dx do not support Java 8.");
         }
         step(listener, "Compiling Java", 35);
-        log(logger, "ecj: " + sources.size() + " source files");
+        log(logger, "ecj: " + sources.size() + " source files"
+                + (proceedOnError ? " (-proceedOnError)" : ""));
         boolean ok = EcjCompiler.compile(tools.ecjClassLoader(), tools.androidJar(project.compileSdk),
-                tools.lambdaStubs(), project.allJars(), sources, classesDir, level, logger);
-        if (!ok) {
+                tools.lambdaStubs(), project.allJars(), sources, classesDir, level,
+                proceedOnError, logger);
+        if (!ok && !proceedOnError) {
             throw new ToolException("Java compilation failed. See the output above.");
+        }
+        if (!ok) {
+            if (FileUtils.find(classesDir, ".class", 200).isEmpty()) {
+                throw new ToolException("Java compilation failed and no class files were produced.");
+            }
+            log(logger, "Warning: ECJ reported errors. Continuing because "
+                    + "-proceedOnError is enabled; the APK may be incomplete.");
         }
         checkCancelled();
 
@@ -151,7 +190,7 @@ public final class BuildEngine {
         ApkSigner.sign(unsigned, signed, signing, tools, logger);
         checkCancelled();
 
-        File output = project.apkOutput();
+        File output = project.apkOutput(variant);
         mkdirs(output.getParentFile());
         FileUtils.copyFile(signed, output);
         step(listener, "Done", 100);
@@ -160,8 +199,12 @@ public final class BuildEngine {
     }
 
     private List<File> collectSources(Project project, File genDir) {
+        Set<File> dirs = new LinkedHashSet<>(project.sourceDirs);
+        for (Project library : project.libraryProjects) {
+            dirs.addAll(library.sourceDirs);
+        }
         List<File> sources = new ArrayList<>();
-        for (File dir : project.sourceDirs) {
+        for (File dir : dirs) {
             if (dir.isDirectory()) {
                 sources.addAll(FileUtils.find(dir, ".java", 20000));
             }

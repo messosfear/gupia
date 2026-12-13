@@ -83,6 +83,10 @@ public class MainActivity extends AppCompatActivity {
                 refreshProjects();
                 return true;
             }
+            if (id == R.id.action_plugins) {
+                startActivity(new Intent(this, PluginsActivity.class));
+                return true;
+            }
             if (id == R.id.action_settings) {
                 startActivity(new Intent(this, SettingsActivity.class));
                 return true;

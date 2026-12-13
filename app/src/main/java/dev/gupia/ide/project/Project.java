@@ -39,17 +39,26 @@ public final class Project {
     public final List<File> libraryManifests = new ArrayList<>();
     public final Set<String> extraRPackages = new LinkedHashSet<>();
     public final List<Dependency> dependencies = new ArrayList<>();
+    public final List<String> loadWarnings = new ArrayList<>();
 
     public File buildDir() {
         return new File(root, ".gupia/build");
     }
 
     public File apkOutput() {
-        return new File(root, ".gupia/output/" + apkFileName());
+        return apkOutput(BuildVariant.DEBUG);
+    }
+
+    public File apkOutput(BuildVariant variant) {
+        return new File(root, ".gupia/output/" + apkFileName(variant));
     }
 
     public String apkFileName() {
-        return FileUtils.sanitizeFileName(name) + "-debug.apk";
+        return apkFileName(BuildVariant.DEBUG);
+    }
+
+    public String apkFileName(BuildVariant variant) {
+        return FileUtils.sanitizeFileName(name) + variant.apkSuffix();
     }
 
     public List<File> allSourceDirs() {

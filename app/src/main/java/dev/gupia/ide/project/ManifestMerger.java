@@ -112,6 +112,32 @@ public final class ManifestMerger {
             }
         }
 
+        write(app, output);
+        return output;
+    }
+
+    /**
+     * Writes a manifest copy with the variant's android:debuggable value. This
+     * is applied after dependency merging so build-type settings win over
+     * library and source-manifest defaults.
+     */
+    public static File applyDebuggable(File input, File output, boolean debuggable)
+            throws Exception {
+        DocumentBuilderFactory factory = safeFactory();
+        Document document = factory.newDocumentBuilder().parse(input);
+        Element root = document.getDocumentElement();
+        Element application = firstChild(root, "application");
+        if (application == null) {
+            application = document.createElement("application");
+            root.appendChild(application);
+        }
+        application.setAttributeNS(ANDROID_NS, "android:debuggable",
+                Boolean.toString(debuggable));
+        write(document, output);
+        return output;
+    }
+
+    private static void write(Document document, File output) throws Exception {
         File parent = output.getParentFile();
         if (parent != null && !parent.exists() && !parent.mkdirs()) {
             throw new java.io.IOException("Cannot create " + parent);
@@ -119,8 +145,7 @@ public final class ManifestMerger {
         Transformer transformer = TransformerFactory.newInstance().newTransformer();
         transformer.setOutputProperty(OutputKeys.INDENT, "yes");
         transformer.setOutputProperty(OutputKeys.ENCODING, "utf-8");
-        transformer.transform(new DOMSource(app), new StreamResult(output));
-        return output;
+        transformer.transform(new DOMSource(document), new StreamResult(output));
     }
 
     private static DocumentBuilderFactory safeFactory() throws Exception {

@@ -22,7 +22,8 @@ public final class EcjCompiler {
 
     public static boolean compile(ClassLoader loader, File androidJar, File lambdaStubs,
                                   List<File> classpath, List<File> sources, File classesDir,
-                                  int javaLevel, LineConsumer log) throws ToolException {
+                                  int javaLevel, boolean proceedOnError, LineConsumer log)
+            throws ToolException {
         if (!classesDir.exists() && !classesDir.mkdirs()) {
             throw new ToolException("Cannot create classes directory " + classesDir);
         }
@@ -50,6 +51,9 @@ public final class EcjCompiler {
         arguments.add("UTF-8");
         arguments.add("-proc:none");
         arguments.add("-g");
+        if (proceedOnError) {
+            arguments.add("-proceedOnError");
+        }
         if (!classpath.isEmpty()) {
             StringBuilder cp = new StringBuilder();
             for (File file : classpath) {
