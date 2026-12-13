@@ -546,6 +546,7 @@ public class EditorActivity extends AppCompatActivity {
         tabs.remove(tab.file.getAbsolutePath());
         tabsBar.removeView(tab.tabView);
         editorContainer.removeView(tab.view);
+        tab.view.release();
         if (tab == activeTab) {
             activeTab = null;
             editor = null;
@@ -1281,6 +1282,10 @@ public class EditorActivity extends AppCompatActivity {
     @Override
     protected void onDestroy() {
         handler.removeCallbacks(consoleFlushRunnable);
+        for (Tab tab : tabs.values()) {
+            tab.view.release();
+        }
+        tabs.clear();
         super.onDestroy();
     }
 

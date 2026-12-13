@@ -1,11 +1,12 @@
 package dev.gupia.ide.editor;
 
-import android.graphics.Typeface;
-
 import java.util.Arrays;
 import java.util.HashSet;
 import java.util.Locale;
 import java.util.Set;
+
+import dev.gupia.ide.plugin.TokenStyle;
+import dev.gupia.ide.plugin.TokenType;
 
 public final class SyntaxHighlighter {
 
@@ -13,21 +14,8 @@ public final class SyntaxHighlighter {
         JAVA, XML, GRADLE, PROPERTIES, TEXT
     }
 
-    public interface Sink {
-        void span(int start, int end, int color, int style);
-    }
-
-    public static final class Colors {
-        public int keyword;
-        public int string;
-        public int comment;
-        public int number;
-        public int annotation;
-        public int type;
-        public int tag;
-        public int attribute;
-        public int key;
-        public int plain;
+    public interface TokenSink {
+        void span(int start, int end, TokenType type, TokenStyle style);
     }
 
     private static final Set<String> JAVA_KEYWORDS = new HashSet<>(Arrays.asList(
@@ -52,29 +40,29 @@ public final class SyntaxHighlighter {
     private SyntaxHighlighter() {
     }
 
-    public static void highlight(String text, Language language, Colors colors, Sink sink) {
+    public static void highlight(String text, Language language, TokenSink sink) {
         if (text == null || text.isEmpty()) {
             return;
         }
         switch (language) {
             case JAVA:
-                highlightJava(text, colors, sink);
+                highlightJava(text, sink);
                 break;
             case XML:
-                highlightXml(text, colors, sink);
+                highlightXml(text, sink);
                 break;
             case GRADLE:
-                highlightGradle(text, colors, sink);
+                highlightGradle(text, sink);
                 break;
             case PROPERTIES:
-                highlightProperties(text, colors, sink);
+                highlightProperties(text, sink);
                 break;
             default:
                 break;
         }
     }
 
-    private static void highlightJava(String text, Colors colors, Sink sink) {
+    private static void highlightJava(String text, TokenSink sink) {
         int n = text.length();
         int i = 0;
         while (i < n) {
@@ -85,27 +73,27 @@ public final class SyntaxHighlighter {
                 if (end < 0) {
                     end = n;
                 }
-                sink.span(i, end, colors.comment, Typeface.ITALIC);
+                sink.span(i, end, TokenType.COMMENT, TokenStyle.ITALIC);
                 i = end;
             } else if (c == '/' && next == '*') {
                 int end = text.indexOf("*/", i + 2);
                 end = end < 0 ? n : end + 2;
-                sink.span(i, end, colors.comment, Typeface.ITALIC);
+                sink.span(i, end, TokenType.COMMENT, TokenStyle.ITALIC);
                 i = end;
             } else if (c == '"' || c == '\'') {
                 int end = scanString(text, i, c);
-                sink.span(i, end, colors.string, Typeface.NORMAL);
+                sink.span(i, end, TokenType.STRING, TokenStyle.NORMAL);
                 i = end;
             } else if (c == '@' && i + 1 < n && Character.isJavaIdentifierStart(text.charAt(i + 1))) {
                 int end = i + 1;
                 while (end < n && Character.isJavaIdentifierPart(text.charAt(end))) {
                     end++;
                 }
-                sink.span(i, end, colors.annotation, Typeface.NORMAL);
+                sink.span(i, end, TokenType.ANNOTATION, TokenStyle.NORMAL);
                 i = end;
             } else if (Character.isDigit(c)) {
                 int end = scanNumber(text, i);
-                sink.span(i, end, colors.number, Typeface.NORMAL);
+                sink.span(i, end, TokenType.NUMBER, TokenStyle.NORMAL);
                 i = end;
             } else if (Character.isJavaIdentifierStart(c)) {
                 int end = i + 1;
@@ -114,9 +102,9 @@ public final class SyntaxHighlighter {
                 }
                 String word = text.substring(i, end);
                 if (JAVA_KEYWORDS.contains(word)) {
-                    sink.span(i, end, colors.keyword, Typeface.BOLD);
+                    sink.span(i, end, TokenType.KEYWORD, TokenStyle.BOLD);
                 } else if (Character.isUpperCase(c) && !word.equals(word.toUpperCase(Locale.ROOT))) {
-                    sink.span(i, end, colors.type, Typeface.NORMAL);
+                    sink.span(i, end, TokenType.TYPE, TokenStyle.NORMAL);
                 }
                 i = end;
             } else {
@@ -125,7 +113,7 @@ public final class SyntaxHighlighter {
         }
     }
 
-    private static void highlightGradle(String text, Colors colors, Sink sink) {
+    private static void highlightGradle(String text, TokenSink sink) {
         int n = text.length();
         int i = 0;
         while (i < n) {
@@ -134,20 +122,20 @@ public final class SyntaxHighlighter {
             if (c == '/' && next == '/') {
                 int end = text.indexOf('\n', i);
                 end = end < 0 ? n : end;
-                sink.span(i, end, colors.comment, Typeface.ITALIC);
+                sink.span(i, end, TokenType.COMMENT, TokenStyle.ITALIC);
                 i = end;
             } else if (c == '/' && next == '*') {
                 int end = text.indexOf("*/", i + 2);
                 end = end < 0 ? n : end + 2;
-                sink.span(i, end, colors.comment, Typeface.ITALIC);
+                sink.span(i, end, TokenType.COMMENT, TokenStyle.ITALIC);
                 i = end;
             } else if (c == '"' || c == '\'') {
                 int end = scanString(text, i, c);
-                sink.span(i, end, colors.string, Typeface.NORMAL);
+                sink.span(i, end, TokenType.STRING, TokenStyle.NORMAL);
                 i = end;
             } else if (Character.isDigit(c)) {
                 int end = scanNumber(text, i);
-                sink.span(i, end, colors.number, Typeface.NORMAL);
+                sink.span(i, end, TokenType.NUMBER, TokenStyle.NORMAL);
                 i = end;
             } else if (Character.isJavaIdentifierStart(c)) {
                 int end = i + 1;
@@ -156,7 +144,7 @@ public final class SyntaxHighlighter {
                 }
                 String word = text.substring(i, end);
                 if (GRADLE_KEYWORDS.contains(word)) {
-                    sink.span(i, end, colors.keyword, Typeface.BOLD);
+                    sink.span(i, end, TokenType.KEYWORD, TokenStyle.BOLD);
                 }
                 i = end;
             } else {
@@ -165,7 +153,7 @@ public final class SyntaxHighlighter {
         }
     }
 
-    private static void highlightXml(String text, Colors colors, Sink sink) {
+    private static void highlightXml(String text, TokenSink sink) {
         int n = text.length();
         int i = 0;
         while (i < n) {
@@ -174,19 +162,19 @@ public final class SyntaxHighlighter {
                 if (text.startsWith("<!--", i)) {
                     int end = text.indexOf("-->", i + 4);
                     end = end < 0 ? n : end + 3;
-                    sink.span(i, end, colors.comment, Typeface.ITALIC);
+                    sink.span(i, end, TokenType.COMMENT, TokenStyle.ITALIC);
                     i = end;
                 } else if (text.startsWith("<![CDATA[", i)) {
                     int end = text.indexOf("]]>", i + 9);
                     end = end < 0 ? n : end + 3;
-                    sink.span(i, end, colors.string, Typeface.NORMAL);
+                    sink.span(i, end, TokenType.STRING, TokenStyle.NORMAL);
                     i = end;
                 } else {
                     int end = text.indexOf('>', i);
                     if (end < 0) {
                         end = n - 1;
                     }
-                    highlightTag(text, i, end + 1, colors, sink);
+                    highlightTag(text, i, end + 1, sink);
                     i = end + 1;
                 }
             } else {
@@ -195,12 +183,12 @@ public final class SyntaxHighlighter {
         }
     }
 
-    private static void highlightTag(String text, int start, int end, Colors colors, Sink sink) {
+    private static void highlightTag(String text, int start, int end, TokenSink sink) {
         int i = start;
-        sink.span(i, Math.min(i + 1, end), colors.tag, Typeface.BOLD);
+        sink.span(i, Math.min(i + 1, end), TokenType.TAG, TokenStyle.BOLD);
         i++;
         if (i < end && text.charAt(i) == '/') {
-            sink.span(i, i + 1, colors.tag, Typeface.BOLD);
+            sink.span(i, i + 1, TokenType.TAG, TokenStyle.BOLD);
             i++;
         }
         if (i < end && text.charAt(i) == '?') {
@@ -212,14 +200,14 @@ public final class SyntaxHighlighter {
             i++;
         }
         if (i > nameStart) {
-            sink.span(nameStart, i, colors.tag, Typeface.BOLD);
+            sink.span(nameStart, i, TokenType.TAG, TokenStyle.BOLD);
         }
         while (i < end) {
             char c = text.charAt(i);
             if (c == '"' || c == '\'') {
                 int stringEnd = scanString(text, i, c);
                 stringEnd = Math.min(stringEnd, end);
-                sink.span(i, stringEnd, colors.string, Typeface.NORMAL);
+                sink.span(i, stringEnd, TokenType.STRING, TokenStyle.NORMAL);
                 i = stringEnd;
             } else if (Character.isLetter(c) || c == '_' || c == ':') {
                 int attrStart = i;
@@ -227,14 +215,14 @@ public final class SyntaxHighlighter {
                         || text.charAt(i) == '_' || text.charAt(i) == ':' || text.charAt(i) == '-')) {
                     i++;
                 }
-                sink.span(attrStart, i, colors.attribute, Typeface.NORMAL);
+                sink.span(attrStart, i, TokenType.ATTRIBUTE, TokenStyle.NORMAL);
             } else {
                 i++;
             }
         }
     }
 
-    private static void highlightProperties(String text, Colors colors, Sink sink) {
+    private static void highlightProperties(String text, TokenSink sink) {
         int start = 0;
         while (start < text.length()) {
             int end = text.indexOf('\n', start);
@@ -246,17 +234,17 @@ public final class SyntaxHighlighter {
                 i++;
             }
             if (i < end && (text.charAt(i) == '#' || text.charAt(i) == '!')) {
-                sink.span(i, end, colors.comment, Typeface.ITALIC);
+                sink.span(i, end, TokenType.COMMENT, TokenStyle.ITALIC);
             } else {
                 int split = i;
                 while (split < end && text.charAt(split) != '=' && text.charAt(split) != ':') {
                     split++;
                 }
                 if (split > i) {
-                    sink.span(i, split, colors.key, Typeface.NORMAL);
+                    sink.span(i, split, TokenType.KEY, TokenStyle.NORMAL);
                 }
                 if (split < end) {
-                    sink.span(split, Math.min(split + 1, end), colors.tag, Typeface.NORMAL);
+                    sink.span(split, Math.min(split + 1, end), TokenType.TAG, TokenStyle.NORMAL);
                 }
             }
             start = end + 1;

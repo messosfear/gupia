@@ -51,17 +51,15 @@ Gradle / Eclipse project
   - `zipalign` for 4-byte alignment.
   - A small v1 JAR signer and a from-scratch APK Signature Scheme v2 signer.
 - **Editor**
-  - Custom `View` backed by a gap buffer, not `EditText`. Only visible lines are
-    converted to strings, and undo stores edit operations rather than full-file
-    snapshots, so large files stay usable.
-  - Java, XML, Gradle, properties and plain-text syntax highlighting.
-  - Line numbers, find/replace, go-to-line, undo/redo and tabs.
-  - Long-press word selection with Cut, Copy, Paste and Select all actions.
-  - Hardware-key bindings: `Ctrl+S` save, `Ctrl+Z` undo, `Ctrl+Shift+Z`/`Ctrl+Y`
-    redo, `Ctrl+A` select all, `Ctrl+C`/`Ctrl+X`/`Ctrl+V` clipboard.
-  - Java completion backed by project indexing, `android.jar` class names and
-    reflection over framework members.
+  - [Sora Editor](https://github.com/Rosemoe/sora-editor) (`io.github.rosemoe:editor`)
+    provides the editing surface, incremental highlighting, completion UI,
+    undo/redo, find/replace, line numbers, text actions and large-file handling.
+  - Java highlighting and completion use Sora's `language-java` module together
+    with the project index, `android.jar` class names and reflection over
+    framework members.
+  - XML, Gradle and properties highlighting use small Sora language adapters.
   - Kotlin highlighting and completion through the built-in Kotlin plugin.
+  - Tabs, go-to-line and the IDE's find/replace bar.
   - Plugin API for external language and command plugins, with a Plugins screen
     for enabling, disabling and installing plugin folders.
   - Built-in shell plugin for running `/system/bin/sh` commands in the project
