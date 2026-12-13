@@ -46,11 +46,19 @@ public final class Project {
     }
 
     public File apkOutput() {
-        return new File(root, ".gupia/output/" + apkFileName());
+        return apkOutput(BuildVariant.DEBUG);
+    }
+
+    public File apkOutput(BuildVariant variant) {
+        return new File(root, ".gupia/output/" + apkFileName(variant));
     }
 
     public String apkFileName() {
-        return FileUtils.sanitizeFileName(name) + "-debug.apk";
+        return apkFileName(BuildVariant.DEBUG);
+    }
+
+    public String apkFileName(BuildVariant variant) {
+        return FileUtils.sanitizeFileName(name) + variant.apkSuffix();
     }
 
     public List<File> allSourceDirs() {

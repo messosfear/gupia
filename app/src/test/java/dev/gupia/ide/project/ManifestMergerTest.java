@@ -17,6 +17,23 @@ public class ManifestMergerTest {
     public TemporaryFolder temporaryFolder = new TemporaryFolder();
 
     @Test
+    public void appliesVariantDebuggableFlag() throws Exception {
+        File appManifest = temporaryFolder.newFile("variant-manifest.xml");
+        FileUtils.writeText(appManifest,
+                "<manifest xmlns:android=\"http://schemas.android.com/apk/res/android\" "
+                        + "package=\"com.example.app\"><application "
+                        + "android:debuggable=\"true\" /></manifest>");
+        File debug = new File(temporaryFolder.getRoot(), "debug/AndroidManifest.xml");
+        File release = new File(temporaryFolder.getRoot(), "release/AndroidManifest.xml");
+
+        ManifestMerger.applyDebuggable(appManifest, debug, true);
+        ManifestMerger.applyDebuggable(appManifest, release, false);
+
+        assertTrue(FileUtils.readText(debug).contains("android:debuggable=\"true\""));
+        assertTrue(FileUtils.readText(release).contains("android:debuggable=\"false\""));
+    }
+
+    @Test
     public void qualifiesRelativeNamesFromLibraryManifests() throws Exception {
         File appManifest = temporaryFolder.newFile("app-manifest.xml");
         FileUtils.writeText(appManifest,

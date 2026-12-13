@@ -16,6 +16,15 @@ public class ProjectLoaderTest {
     public TemporaryFolder temporaryFolder = new TemporaryFolder();
 
     @Test
+    public void usesVariantSpecificApkFileNames() {
+        Project project = new Project();
+        project.name = "App";
+
+        assertEquals("App-debug.apk", project.apkFileName(BuildVariant.DEBUG));
+        assertEquals("App-release.apk", project.apkFileName(BuildVariant.RELEASE));
+    }
+
+    @Test
     public void createsAndLoadsGradleProject() throws Exception {
         File workspace = temporaryFolder.newFolder("workspace");
         Project created = ProjectCreator.create(workspace, "GradleApp", "com.example.gradleapp",

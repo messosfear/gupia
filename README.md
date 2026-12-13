@@ -68,6 +68,9 @@ Gradle / Eclipse project
     directory.
 - **Build and install**
   - Build console with per-step progress.
+  - Debug and release variants. Debug builds are marked debuggable and use a
+    generated debug key. Release builds are not debuggable, require an imported
+    signing keystore, and produce a separate `-release.apk`.
   - Debug keystore generated on first use, or import a PKCS#12 keystore in
     Settings.
   - Share or install the finished APK through a `FileProvider`.
@@ -84,7 +87,9 @@ and CI builds the same certificate, so they can update each other. If an older
 Gupia build was signed with a different debug key, uninstall it once before
 installing the first build signed with this key.
 
-Apps built with Gupia get a separate debug key generated on the device at:
+Debug builds always use a separate debug key generated on the device. Release
+builds use the keystore imported in Settings; Gupia refuses to create a release
+APK without one. The debug key is stored at:
 
 `/data/user/0/dev.gupia.ide/files/keys/gupia-debug.p12`
 
@@ -120,7 +125,8 @@ Run the host unit tests with:
    read and write projects in `Documents/GupiaProjects`.
 3. Create a project or import a folder. Both Gradle and Eclipse layouts are
    detected automatically.
-4. Edit files in the file tree, then press **Build**.
+4. Edit files in the file tree, then press **Build** and choose **Debug** or
+   **Release**.
 5. The first build extracts `android.jar`, ECJ, dx and the native tools from the
    APK into app-private storage. Later builds reuse them.
 6. To use an ADT library project, open the application project and choose

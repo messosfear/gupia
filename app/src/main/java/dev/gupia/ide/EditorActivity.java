@@ -59,6 +59,7 @@ import dev.gupia.ide.editor.CodeEditorView;
 import dev.gupia.ide.lang.JavaLanguageServer;
 import dev.gupia.ide.plugin.PluginCommand;
 import dev.gupia.ide.plugin.PluginCommandContext;
+import dev.gupia.ide.project.BuildVariant;
 import dev.gupia.ide.project.Project;
 import dev.gupia.ide.project.ProjectLoader;
 import dev.gupia.ide.toolchain.AndroidToolchain;
@@ -231,7 +232,7 @@ public class EditorActivity extends AppCompatActivity {
             return true;
         }
         if (id == R.id.action_build) {
-            buildProject(false);
+            showBuildVariantDialog(false);
             return true;
         }
         if (id == R.id.action_cancel_build) {
@@ -242,7 +243,7 @@ public class EditorActivity extends AppCompatActivity {
             if (lastApk != null && lastApk.isFile()) {
                 installApk(lastApk);
             } else {
-                buildProject(true);
+                showBuildVariantDialog(true);
             }
             return true;
         }
@@ -704,7 +705,7 @@ public class EditorActivity extends AppCompatActivity {
         flushConsoleQueue();
     }
 
-    private void buildProject(boolean installAfter) {
+    private void showBuildVariantDialog(boolean installAfter) {
         if (building) {
             UiUtils.toast(this, "A build is already running");
             return;
@@ -713,12 +714,52 @@ public class EditorActivity extends AppCompatActivity {
             UiUtils.toast(this, "Project is still loading");
             return;
         }
+        new MaterialAlertDialogBuilder(this)
+                .setTitle("Build variant")
+                .setItems(new String[]{
+                        "Debug — debuggable, signed with the generated debug key",
+                        "Release — not debuggable, signed with your keystore"
+                }, (dialog, which) -> buildProject(
+                        which == 0 ? BuildVariant.DEBUG : BuildVariant.RELEASE,
+                        installAfter))
+                .show();
+    }
+
+    private boolean hasReleaseKeystore() {
+        String path = Prefs.keystorePath(this);
+        return path != null && !path.isEmpty() && new File(path).isFile();
+    }
+
+    private void showReleaseKeystoreRequired() {
+        new MaterialAlertDialogBuilder(this)
+                .setTitle("Release signing required")
+                .setMessage("Release builds must be signed with your own keystore. "
+                        + "Import a PKCS#12 or JKS keystore in Settings, then build again.")
+                .setNegativeButton(R.string.cancel, null)
+                .setPositiveButton(R.string.settings, (dialog, which) ->
+                        startActivity(new Intent(this, SettingsActivity.class)))
+                .show();
+    }
+
+    private void buildProject(BuildVariant variant, boolean installAfter) {
+        if (building) {
+            UiUtils.toast(this, "A build is already running");
+            return;
+        }
+        if (project == null) {
+            UiUtils.toast(this, "Project is still loading");
+            return;
+        }
+        if (variant == BuildVariant.RELEASE && !hasReleaseKeystore()) {
+            showReleaseKeystoreRequired();
+            return;
+        }
         if (!saveAll()) {
             return;
         }
         showConsole();
         clearConsole();
-        appendConsole("> Building " + project.name);
+        appendConsole("> Building " + project.name + " (" + variant.label + ")");
         building = true;
         cancelRequested = false;
         activeBuild = null;
@@ -742,15 +783,20 @@ public class EditorActivity extends AppCompatActivity {
                     return;
                 }
                 SigningConfig signing;
-                try {
-                    signing = KeyStoreManager.userConfig(EditorActivity.this);
-                } catch (Exception e) {
-                    postConsole("Keystore problem: " + e.getMessage()
-                            + " — falling back to the debug key");
+                if (variant == BuildVariant.DEBUG) {
                     signing = KeyStoreManager.defaultConfig(EditorActivity.this);
+                } else {
+                    try {
+                        signing = KeyStoreManager.userConfig(EditorActivity.this);
+                    } catch (Exception e) {
+                        throw new IllegalStateException("Release signing failed: "
+                                + e.getMessage(), e);
+                    }
                 }
+                postConsole("Signing: " + (variant == BuildVariant.DEBUG
+                        ? "generated debug key" : "release keystore"));
                 BuildEngine engine = new BuildEngine(toolchain, signing, getCacheDir(),
-                        Prefs.ecjProceedOnError(this));
+                        Prefs.ecjProceedOnError(this), variant);
                 activeBuild = engine;
                 if (cancelRequested) {
                     engine.cancel();
