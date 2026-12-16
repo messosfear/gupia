@@ -89,6 +89,14 @@ jobs:
             adb exec-out screencap -p > "$GITHUB_WORKSPACE/screenshots/04-build-started.png"
             python3 "$GITHUB_WORKSPACE/scripts/emulator_wait_text.py" "Build succeeded" 180
             adb exec-out screencap -p > "$GITHUB_WORKSPACE/screenshots/05-build-succeeded.png"
+
+            # Install and launch the R8-shrunk APK to verify the generated dex.
+            adb install -r "/storage/emulated/0/Documents/GupiaProjects/MyApp/.gupia/output/MyApp-debug.apk"
+            adb shell am start -W -n com.example.myapp/.MainActivity
+            sleep 2
+            adb exec-out screencap -p > "$GITHUB_WORKSPACE/screenshots/05a-r8-installed.png"
+            adb shell am force-stop com.example.myapp
+
             python3 "$GITHUB_WORKSPACE/scripts/emulator_tap_text.py" "Close" || true
             sleep 2
 

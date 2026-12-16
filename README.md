@@ -16,7 +16,7 @@ Gradle / Eclipse project
    ECJ   ->  .class files
         |
         v
-   dx    ->  classes.dex
+ R8/D8   ->  classes.dex  (dx fallback below Android 8.0)
         |
         v
  packager -> unsigned.apk
@@ -127,8 +127,8 @@ Run the host unit tests with:
    detected automatically.
 4. Edit files in the file tree, then press **Build** and choose **Debug** or
    **Release**.
-5. The first build extracts `android.jar`, ECJ, dx and the native tools from the
-   APK into app-private storage. Later builds reuse them.
+5. The first build extracts `android.jar`, ECJ, R8/D8, dx and the native tools
+   from the APK into app-private storage. Later builds reuse them.
 6. To use an ADT library project, open the application project and choose
    **Add library project** from the overflow menu. Gupia appends
    `android.library.reference.N=/path/to/library` to `project.properties`.
@@ -153,8 +153,8 @@ Run the host unit tests with:
 
 ## Limitations
 
-- The Java compiler runs at source level 7. The bundled ECJ and dx do not
-  support Java 8 language features.
+- The Java compiler runs at source level 7. The bundled ECJ does not support
+  Java 8 language features.
 - Kotlin is highlighted and completed in the editor, but it is not compiled.
   Use Java projects for on-device builds. See `docs/PLUGINS.md` for the plugin
   API and packaging instructions.
@@ -162,7 +162,7 @@ Run the host unit tests with:
   activities, services, receivers, providers and similar declarations from AAR
   and ADT library manifests, but it is not a complete Gradle manifest merger.
 - Gradle itself is not executed. Gupia reads the Gradle model and builds with
-  its own aapt/ECJ/dx pipeline.
+  its own aapt/ECJ/R8 pipeline.
 - AAPT2 and resource shrinking are not included. R8 shrinks code only; the
   current AAPT1 resource pipeline does not produce the proto resource table
   needed by R8's resource shrinker.
