@@ -59,7 +59,8 @@ Gradle / Eclipse project
   - Java highlighting and completion use Sora's `language-java` module together
     with the project index, `android.jar` class names, project/local JAR class
     names and reflection over framework members. Unimported classes are
-    suggested too; accepting one inserts its import when needed.
+    suggested too; accepting one inserts its import when needed. Resolved
+    dependency JARs are indexed after a successful build.
   - XML, Gradle and properties highlighting use small Sora language adapters.
   - Kotlin highlighting and completion through the built-in Kotlin plugin.
   - Tabs, go-to-line and the IDE's find/replace bar.

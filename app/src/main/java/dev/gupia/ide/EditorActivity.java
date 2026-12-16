@@ -820,10 +820,16 @@ public class EditorActivity extends AppCompatActivity {
                         runOnUiThread(() -> {
                             flushConsoleQueueNow();
                             completeBuild();
+                            boolean newClasspath = project == null
+                                    || fresh.allJars().size() > project.allJars().size();
+                            project = fresh;
                             lastApk = apk;
                             appendConsole(summary);
                             appendConsole("APK: " + apk.getAbsolutePath());
                             showBuildResult(apk);
+                            if (newClasspath) {
+                                indexProject();
+                            }
                             if (installAfter) {
                                 installApk(apk);
                             }
