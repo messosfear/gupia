@@ -93,7 +93,7 @@ jobs:
             python3 "$GITHUB_WORKSPACE/scripts/emulator_tap_text.py" "Close" || true
             sleep 2
 
-            # Turn shrinking off in Settings and build again to exercise D8.
+            # Turn shrinking off in Settings and build again to exercise dx.
             adb shell input tap 980 180
             sleep 1
             python3 "$GITHUB_WORKSPACE/scripts/emulator_tap_text.py" "Settings"

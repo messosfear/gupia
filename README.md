@@ -16,7 +16,7 @@ Gradle / Eclipse project
    ECJ   ->  .class files
         |
         v
- R8/D8   ->  classes.dex  (dx fallback below Android 8.0)
+ R8      ->  classes.dex  (when shrinking is enabled; dx otherwise)
         |
         v
  packager -> unsigned.apk
@@ -47,8 +47,8 @@ Gradle / Eclipse project
   - `aapt` native binary for resource compilation, `R.java` generation and
     asset packaging.
   - Eclipse ECJ for Java compilation.
-  - R8 for code shrinking and dexing, with D8 for unshrunk dexing and `dx` as
-    the fallback on Android versions below 8.0.
+  - R8 for code shrinking and dexing when enabled; `dx` for builds that skip
+    shrinking. D8 remains the fallback when R8 fails.
   - `zipalign` for 4-byte alignment.
   - A small v1 JAR signer and a from-scratch APK Signature Scheme v2 signer.
 - **Editor**
@@ -127,8 +127,9 @@ Run the host unit tests with:
    detected automatically.
 4. Edit files in the file tree, then press **Build** and choose **Debug** or
    **Release**.
-5. The first build extracts `android.jar`, ECJ, R8/D8, dx and the native tools
-   from the APK into app-private storage. Later builds reuse them.
+5. The first build extracts `android.jar`, ECJ, dx and the native tools from the
+   APK into app-private storage. R8/D8 are extracted only when a build enables
+   shrinking. Later builds reuse both the tools and the cached R8 classloader.
 6. To use an ADT library project, open the application project and choose
    **Add library project** from the overflow menu. Gupia appends
    `android.library.reference.N=/path/to/library` to `project.properties`.
@@ -139,9 +140,9 @@ Run the host unit tests with:
 - The bundled `android.jar` is Android 35. A different SDK can be selected in
   Settings; Gupia looks for `platforms/android-<api>/android.jar`.
 - ECJ, R8 and D8 run in-process through `DexClassLoader` from `classes.dex`
-  archives stored in `assets/tools/`. R8 is version 8.2.33. Code shrinking is
-  enabled by default and can be disabled in Settings; disabling it uses D8, or
-  `dx` on Android versions below 8.0.
+  archives stored in `assets/tools/`. R8 is version 8.2.33. R8/D8 are loaded
+  lazily only when code shrinking is enabled; the classloader is cached for
+  later builds. Disabling shrinking uses `dx` directly and does not load R8.
 - `aapt` and `zipalign` are packaged as `jniLibs/*/libaapt.so` and
   `libzipalign.so`, then executed from `nativeLibraryDir`. Their shared-library
   dependencies are packaged next to them and found through
@@ -162,7 +163,7 @@ Run the host unit tests with:
   activities, services, receivers, providers and similar declarations from AAR
   and ADT library manifests, but it is not a complete Gradle manifest merger.
 - Gradle itself is not executed. Gupia reads the Gradle model and builds with
-  its own aapt/ECJ/R8 pipeline.
+  its own aapt/ECJ/dex pipeline.
 - AAPT2 and resource shrinking are not included. R8 shrinks code only; the
   current AAPT1 resource pipeline does not produce the proto resource table
   needed by R8's resource shrinker.

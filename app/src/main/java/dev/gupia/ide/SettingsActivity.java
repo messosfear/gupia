@@ -272,7 +272,7 @@ public class SettingsActivity extends AppCompatActivity {
     private void installToolchain() {
         progressDialog = new MaterialAlertDialogBuilder(this)
                 .setTitle("Installing toolchain")
-                .setMessage("Extracting aapt, android.jar, ECJ, dx and R8…")
+                .setMessage("Extracting aapt, android.jar, ECJ and dx…")
                 .setCancelable(false)
                 .create();
         progressDialog.show();

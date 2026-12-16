@@ -27,7 +27,8 @@ import dev.gupia.ide.util.Prefs;
 
 /**
  * Owns the on-device copy of the toolchain: android.jar, ECJ, dx, aapt and
- * zipalign. Tools are bundled in the APK and extracted on first use.
+ * zipalign. Tools are bundled in the APK and extracted on first use. R8/D8 are
+ * optional and extracted only when shrinking is enabled.
  */
 public final class AndroidToolchain implements BuildTools {
 
@@ -50,6 +51,7 @@ public final class AndroidToolchain implements BuildTools {
     private File ecjZip;
     private File dxZip;
     private File lambdaStubs;
+    private volatile ClassLoader r8Loader;
 
     public AndroidToolchain(Context context) {
         this.context = context.getApplicationContext();
@@ -67,9 +69,7 @@ public final class AndroidToolchain implements BuildTools {
         return aaptOrNull() != null && findAndroidJar(35) != null
                 && new File(toolsDir(), "ecj-tool.zip").isFile()
                 && ecjResourcesReady()
-                && new File(toolsDir(), "dx-tool.zip").isFile()
-                && new File(toolsDir(), "r8-tool.zip").isFile()
-                && r8ResourcesReady();
+                && new File(toolsDir(), "dx-tool.zip").isFile();
     }
 
     public String status() {
@@ -88,13 +88,11 @@ public final class AndroidToolchain implements BuildTools {
         if (!new File(toolsDir(), "dx-tool.zip").isFile()) {
             return "DEX compiler is not installed";
         }
-        if (!new File(toolsDir(), "r8-tool.zip").isFile() || !r8ResourcesReady()) {
-            return "R8 shrinker is not installed";
-        }
         return "Toolchain ready";
     }
 
     public void installIfNeeded(Progress progress) throws IOException {
+        r8Loader = null;
         File tools = toolsDir();
         File sdk = sdkDir();
         if (!tools.exists() && !tools.mkdirs()) {
@@ -134,12 +132,6 @@ public final class AndroidToolchain implements BuildTools {
             copyAsset(ASSET_DX, dxZip);
         }
         makeReadOnly(dxZip);
-        File r8Zip = new File(tools, "r8-tool.zip");
-        if (!r8Zip.isFile() && assetExists(ASSET_R8)) {
-            copyAsset(ASSET_R8, r8Zip);
-        }
-        makeReadOnly(r8Zip);
-        installR8Resources(tools);
         lambdaStubs = new File(tools, "core-lambda-stubs.jar");
         if (!lambdaStubs.isFile() && assetExists(ASSET_LAMBDA_STUBS)) {
             copyAsset(ASSET_LAMBDA_STUBS, lambdaStubs);
@@ -266,14 +258,20 @@ public final class AndroidToolchain implements BuildTools {
     }
 
     @Override
-    public ClassLoader r8ClassLoader() throws IOException {
-        if (!r8ResourcesReady()) {
+    public synchronized ClassLoader r8ClassLoader() throws IOException {
+        if (r8Loader != null && r8ToolReady()) {
+            return r8Loader;
+        }
+        r8Loader = null;
+        if (!isReady()) {
             installIfNeeded();
         }
-        if (!r8ResourcesReady()) {
-            throw new IOException("R8 resources are missing");
+        installR8IfNeeded();
+        if (!r8ToolReady()) {
+            throw new IOException("R8 shrinker is missing from the bundled toolchain");
         }
-        return dexLoader("r8-tool.zip", r8ResourcesDir());
+        r8Loader = dexLoader("r8-tool.zip", r8ResourcesDir());
+        return r8Loader;
     }
 
     private ClassLoader dexLoader(String name, File resourcesDir) throws IOException {
@@ -305,9 +303,33 @@ public final class AndroidToolchain implements BuildTools {
         return new File(toolsDir(), "r8-resources");
     }
 
+    private boolean r8ToolReady() {
+        return new File(toolsDir(), "r8-tool.zip").isFile() && r8ResourcesReady();
+    }
+
     private boolean r8ResourcesReady() {
         return new File(r8ResourcesDir(), "resources/new_api_database.ser").isFile()
                 && new File(r8ResourcesDir(), "r8-version.properties").isFile();
+    }
+
+    private synchronized void installR8IfNeeded() throws IOException {
+        if (r8ToolReady()) {
+            return;
+        }
+        r8Loader = null;
+        File tools = toolsDir();
+        if (!tools.exists() && !tools.mkdirs()) {
+            throw new IOException("Cannot create " + tools);
+        }
+        File zip = new File(tools, "r8-tool.zip");
+        if (!zip.isFile() && assetExists(ASSET_R8)) {
+            copyAsset(ASSET_R8, zip);
+        }
+        if (!zip.isFile()) {
+            throw new IOException("R8 shrinker is not bundled");
+        }
+        makeReadOnly(zip);
+        installR8Resources(tools);
     }
 
     private void installR8Resources(File tools) throws IOException {

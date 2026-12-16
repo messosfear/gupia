@@ -1059,7 +1059,7 @@ public class EditorActivity extends AppCompatActivity {
     private void showAbout() {
         new MaterialAlertDialogBuilder(this)
                 .setTitle("Gupia")
-                .setMessage("On-device Android IDE.\n\nBuild pipeline: aapt → ECJ → R8/D8 → "
+                .setMessage("On-device Android IDE.\n\nBuild pipeline: aapt → ECJ → R8/dx → "
                         + "zipalign → v1/v2 signing.\n\nBundled tools keep their original "
                         + "licenses: aapt, dx and R8/D8 (Apache 2.0), Eclipse ECJ (EPL).")
                 .setPositiveButton(R.string.ok, null)

@@ -193,10 +193,10 @@ public final class BuildEngine {
                         tools.androidJar(project.compileSdk), dexInputs, dexDir,
                         project.minSdk, project.manifest, projectRules(project), logger);
                 log(logger, "r8: " + dexFiles.size() + " dex file(s)");
-            } catch (ToolException e) {
+            } catch (ToolException | IOException e) {
                 log(logger, "r8: " + e.getMessage());
                 log(logger, "r8: falling back to unshrunk dexing");
-                dexFiles = dexWithoutShrinking(tools, project, dexInputs, dexDir, logger);
+                dexFiles = dexWithD8Fallback(tools, project, dexInputs, dexDir, logger);
             }
         } else {
             step(listener, "Dexing", 60);
@@ -205,7 +205,7 @@ public final class BuildEngine {
             } else {
                 log(logger, "shrink: skipped");
             }
-            dexFiles = dexWithoutShrinking(tools, project, dexInputs, dexDir, logger);
+            dexFiles = dexWithDx(tools, project, dexInputs, dexDir, logger);
         }
         checkCancelled();
 
@@ -227,21 +227,25 @@ public final class BuildEngine {
         return output;
     }
 
-    private List<File> dexWithoutShrinking(BuildTools tools, Project project,
-                                           List<File> dexInputs, File dexDir,
-                                           LineConsumer logger) throws Exception {
-        if (R8Dexer.isSupported()) {
-            try {
-                List<File> dexFiles = D8Dexer.dex(tools.r8ClassLoader(),
-                        tools.androidJar(project.compileSdk), dexInputs, dexDir,
-                        project.minSdk, logger);
-                log(logger, "d8: " + dexFiles.size() + " dex file(s)");
-                return dexFiles;
-            } catch (ToolException e) {
-                log(logger, "d8: " + e.getMessage());
-                log(logger, "d8: falling back to dx");
-            }
+    private List<File> dexWithD8Fallback(BuildTools tools, Project project,
+                                         List<File> dexInputs, File dexDir,
+                                         LineConsumer logger) throws Exception {
+        try {
+            List<File> dexFiles = D8Dexer.dex(tools.r8ClassLoader(),
+                    tools.androidJar(project.compileSdk), dexInputs, dexDir,
+                    project.minSdk, logger);
+            log(logger, "d8: " + dexFiles.size() + " dex file(s)");
+            return dexFiles;
+        } catch (ToolException | IOException e) {
+            log(logger, "d8: " + e.getMessage());
+            log(logger, "d8: falling back to dx");
         }
+        return dexWithDx(tools, project, dexInputs, dexDir, logger);
+    }
+
+    private List<File> dexWithDx(BuildTools tools, Project project,
+                                 List<File> dexInputs, File dexDir,
+                                 LineConsumer logger) throws Exception {
         List<File> dexFiles = DxDexer.dex(tools.dxClassLoader(), dexInputs, dexDir,
                 project.minSdk, logger);
         log(logger, "dx: " + dexFiles.size() + " dex file(s)");
