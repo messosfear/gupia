@@ -97,6 +97,8 @@ jobs:
             sleep 1
             python3 "$GITHUB_WORKSPACE/scripts/emulator_tap_text.py" "Settings"
             sleep 2
+            adb shell input swipe 540 1800 540 600 600
+            sleep 2
             python3 "$GITHUB_WORKSPACE/scripts/emulator_tap_text.py" "Shrink code with R8"
             sleep 1
             adb shell input keyevent 4
