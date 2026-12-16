@@ -91,7 +91,7 @@ jobs:
             adb exec-out screencap -p > "$GITHUB_WORKSPACE/screenshots/05-build-succeeded.png"
 
             # Install and launch the R8-shrunk APK to verify the generated dex.
-            adb install -r "/storage/emulated/0/Documents/GupiaProjects/MyApp/.gupia/output/MyApp-debug.apk"
+            adb shell pm install -r "/storage/emulated/0/Documents/GupiaProjects/MyApp/.gupia/output/MyApp-debug.apk"
             adb shell am start -W -n com.example.myapp/.MainActivity
             sleep 2
             adb exec-out screencap -p > "$GITHUB_WORKSPACE/screenshots/05a-r8-installed.png"
