@@ -69,8 +69,8 @@ Gradle / Eclipse project
   - Debug and release variants. Debug builds are marked debuggable and use a
     generated debug key. Release builds are not debuggable, require an imported
     signing keystore, and produce a separate `-release.apk`.
-  - Debug keystore generated on first use, or import a PKCS#12 keystore in
-    Settings.
+  - Debug keystore generated on first use, or import a PKCS#12 or JKS keystore
+    in Settings.
   - Share or install the finished APK through a `FileProvider`.
   - File-tree folder actions include importing a file into that folder with the
     system document picker.
@@ -86,8 +86,8 @@ Gupia build was signed with a different debug key, uninstall it once before
 installing the first build signed with this key.
 
 Debug builds always use a separate debug key generated on the device. Release
-builds use the keystore imported in Settings; Gupia refuses to create a release
-APK without one. The debug key is stored at:
+builds use the PKCS#12 or JKS keystore imported in Settings; Gupia refuses to
+create a release APK without one. The debug key is stored at:
 
 `/data/user/0/dev.gupia.ide/files/keys/gupia-debug.p12`
 
