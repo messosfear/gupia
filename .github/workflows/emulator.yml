@@ -81,6 +81,17 @@ jobs:
             sleep 6
             adb exec-out screencap -p > "$GITHUB_WORKSPACE/screenshots/03-editor.png"
 
+            # Build the generated project with R8 shrinking enabled by default.
+            python3 "$GITHUB_WORKSPACE/scripts/emulator_tap_text.py" "Build"
+            sleep 2
+            python3 "$GITHUB_WORKSPACE/scripts/emulator_tap_text.py" "Debug"
+            sleep 2
+            adb exec-out screencap -p > "$GITHUB_WORKSPACE/screenshots/04-build-started.png"
+            python3 "$GITHUB_WORKSPACE/scripts/emulator_wait_text.py" "Build succeeded" 180
+            adb exec-out screencap -p > "$GITHUB_WORKSPACE/screenshots/05-build-succeeded.png"
+            python3 "$GITHUB_WORKSPACE/scripts/emulator_tap_text.py" "Close" || true
+            sleep 2
+
             # Tap a source line and type a marker to check cursor/text alignment.
             adb shell input tap 420 500
             sleep 1
@@ -108,21 +119,6 @@ jobs:
             python3 "$GITHUB_WORKSPACE/scripts/emulator_tap_text.py" "Open shell" || true
             sleep 2
             adb exec-out screencap -p > "$GITHUB_WORKSPACE/screenshots/07-shell.png"
-
-            # Return to the editor and build the generated project with R8 shrinking.
-            adb shell input keyevent 4 || true
-            sleep 2
-            python3 "$GITHUB_WORKSPACE/scripts/emulator_tap_text.py" "Save" || true
-            sleep 3
-            python3 "$GITHUB_WORKSPACE/scripts/emulator_tap_text.py" "MyApp" || true
-            sleep 4
-            python3 "$GITHUB_WORKSPACE/scripts/emulator_tap_text.py" "Build"
-            sleep 2
-            python3 "$GITHUB_WORKSPACE/scripts/emulator_tap_text.py" "Debug"
-            sleep 2
-            adb exec-out screencap -p > "$GITHUB_WORKSPACE/screenshots/08-build-started.png"
-            python3 "$GITHUB_WORKSPACE/scripts/emulator_wait_text.py" "Build succeeded" 180
-            adb exec-out screencap -p > "$GITHUB_WORKSPACE/screenshots/09-build-succeeded.png"
 
             adb shell dumpsys window | grep -E 'mCurrentFocus|mFocusedApp' || true
 
