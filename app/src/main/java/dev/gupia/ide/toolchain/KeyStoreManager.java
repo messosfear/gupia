@@ -3,7 +3,6 @@ package dev.gupia.ide.toolchain;
 import android.content.Context;
 
 import java.io.File;
-import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.security.KeyPair;
 import java.security.KeyPairGenerator;
@@ -71,9 +70,12 @@ public final class KeyStoreManager {
 
     public static SigningConfig load(File file, String storePassword, String alias,
                                      String keyPassword) throws Exception {
-        String type = FileUtils.extension(file.getName()).equals("jks") ? "JKS" : "PKCS12";
-        KeyStore store = KeyStore.getInstance(type);
-        try (FileInputStream in = new FileInputStream(file)) {
+        byte[] data = FileUtils.readBytes(file);
+        if (JksKeyStore.isJks(data)) {
+            return JksKeyStore.load(data, storePassword, alias, keyPassword);
+        }
+        KeyStore store = KeyStore.getInstance("PKCS12");
+        try (java.io.ByteArrayInputStream in = new java.io.ByteArrayInputStream(data)) {
             store.load(in, storePassword.toCharArray());
         }
         if (alias == null || alias.isEmpty()) {
@@ -88,6 +90,9 @@ public final class KeyStoreManager {
         }
         if (alias == null) {
             throw new IllegalStateException("Keystore has no key entry");
+        }
+        if (keyPassword == null || keyPassword.isEmpty()) {
+            keyPassword = storePassword;
         }
         PrivateKey privateKey = (PrivateKey) store.getKey(alias, keyPassword.toCharArray());
         Certificate[] chain = store.getCertificateChain(alias);
