@@ -21,6 +21,7 @@ public final class Prefs {
     private static final String KEY_SHOW_LINE_NUMBERS = "line_numbers";
     private static final String KEY_DISABLED_PLUGINS = "disabled_plugins";
     private static final String KEY_ECJ_PROCEED_ON_ERROR = "ecj_proceed_on_error";
+    private static final String KEY_SHRINK = "shrink";
 
     private Prefs() {
     }
@@ -93,6 +94,14 @@ public final class Prefs {
 
     public static void setEcjProceedOnError(Context context, boolean value) {
         get(context).edit().putBoolean(KEY_ECJ_PROCEED_ON_ERROR, value).apply();
+    }
+
+    public static boolean shrink(Context context) {
+        return get(context).getBoolean(KEY_SHRINK, true);
+    }
+
+    public static void setShrink(Context context, boolean value) {
+        get(context).edit().putBoolean(KEY_SHRINK, value).apply();
     }
 
     public static boolean lineNumbers(Context context) {

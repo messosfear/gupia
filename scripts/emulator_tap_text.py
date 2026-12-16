@@ -10,7 +10,14 @@ subprocess.run(["adb", "shell", "uiautomator", "dump", "/sdcard/ui.xml"], check=
 subprocess.run(["adb", "pull", "/sdcard/ui.xml", "/tmp/ui.xml"], check=True)
 xml = open("/tmp/ui.xml", encoding="utf-8").read()
 target = sys.argv[1]
-match = re.search(r'text="' + re.escape(target) + r'"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', xml)
+bounds = r'[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"'
+match = re.search(r'text="' + re.escape(target) + r'"' + bounds, xml)
+if not match:
+    match = re.search(r'content-desc="' + re.escape(target) + r'"' + bounds, xml)
+if not match:
+    match = re.search(r'text="[^"]*' + re.escape(target) + r'[^"]*"' + bounds, xml)
+if not match:
+    match = re.search(r'content-desc="[^"]*' + re.escape(target) + r'[^"]*"' + bounds, xml)
 if not match:
     print("Could not find text:", target)
     print(xml[:8000])

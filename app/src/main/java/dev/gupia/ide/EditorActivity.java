@@ -797,7 +797,7 @@ public class EditorActivity extends AppCompatActivity {
                 postConsole("Signing: " + (variant == BuildVariant.DEBUG
                         ? "generated debug key" : "release keystore"));
                 BuildEngine engine = new BuildEngine(toolchain, signing, getCacheDir(),
-                        Prefs.ecjProceedOnError(this), variant);
+                        Prefs.ecjProceedOnError(this), variant, Prefs.shrink(this));
                 activeBuild = engine;
                 if (cancelRequested) {
                     engine.cancel();

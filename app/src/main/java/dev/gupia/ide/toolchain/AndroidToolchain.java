@@ -39,6 +39,8 @@ public final class AndroidToolchain implements BuildTools {
     private static final String ASSET_ECJ = "tools/ecj-tool.zip";
     private static final String ASSET_ECJ_RESOURCES = "tools/ecj-resources.zip";
     private static final String ASSET_DX = "tools/dx-tool.zip";
+    private static final String ASSET_R8 = "tools/r8-tool.zip";
+    private static final String ASSET_R8_RESOURCES = "tools/r8-resources.zip";
     private static final String ASSET_LAMBDA_STUBS = "tools/core-lambda-stubs.jar";
     private static final String ECJ_RESOURCES_VERSION = "3.7.2";
     private static final String ECJ_RESOURCES_MARKER = "ecj-resources.version";
@@ -65,7 +67,9 @@ public final class AndroidToolchain implements BuildTools {
         return aaptOrNull() != null && findAndroidJar(35) != null
                 && new File(toolsDir(), "ecj-tool.zip").isFile()
                 && ecjResourcesReady()
-                && new File(toolsDir(), "dx-tool.zip").isFile();
+                && new File(toolsDir(), "dx-tool.zip").isFile()
+                && new File(toolsDir(), "r8-tool.zip").isFile()
+                && r8ResourcesReady();
     }
 
     public String status() {
@@ -83,6 +87,9 @@ public final class AndroidToolchain implements BuildTools {
         }
         if (!new File(toolsDir(), "dx-tool.zip").isFile()) {
             return "DEX compiler is not installed";
+        }
+        if (!new File(toolsDir(), "r8-tool.zip").isFile() || !r8ResourcesReady()) {
+            return "R8 shrinker is not installed";
         }
         return "Toolchain ready";
     }
@@ -127,6 +134,12 @@ public final class AndroidToolchain implements BuildTools {
             copyAsset(ASSET_DX, dxZip);
         }
         makeReadOnly(dxZip);
+        File r8Zip = new File(tools, "r8-tool.zip");
+        if (!r8Zip.isFile() && assetExists(ASSET_R8)) {
+            copyAsset(ASSET_R8, r8Zip);
+        }
+        makeReadOnly(r8Zip);
+        installR8Resources(tools);
         lambdaStubs = new File(tools, "core-lambda-stubs.jar");
         if (!lambdaStubs.isFile() && assetExists(ASSET_LAMBDA_STUBS)) {
             copyAsset(ASSET_LAMBDA_STUBS, lambdaStubs);
@@ -252,6 +265,17 @@ public final class AndroidToolchain implements BuildTools {
         return dexLoader("dx-tool.zip", null);
     }
 
+    @Override
+    public ClassLoader r8ClassLoader() throws IOException {
+        if (!r8ResourcesReady()) {
+            installIfNeeded();
+        }
+        if (!r8ResourcesReady()) {
+            throw new IOException("R8 resources are missing");
+        }
+        return dexLoader("r8-tool.zip", r8ResourcesDir());
+    }
+
     private ClassLoader dexLoader(String name, File resourcesDir) throws IOException {
         File zip = new File(toolsDir(), name);
         if (!zip.isFile()) {
@@ -275,6 +299,36 @@ public final class AndroidToolchain implements BuildTools {
 
     private File ecjResourcesDir() {
         return new File(toolsDir(), "ecj-resources");
+    }
+
+    private File r8ResourcesDir() {
+        return new File(toolsDir(), "r8-resources");
+    }
+
+    private boolean r8ResourcesReady() {
+        return new File(r8ResourcesDir(), "resources/new_api_database.ser").isFile()
+                && new File(r8ResourcesDir(), "r8-version.properties").isFile();
+    }
+
+    private void installR8Resources(File tools) throws IOException {
+        if (r8ResourcesReady()) {
+            return;
+        }
+        File zip = new File(tools, "r8-resources.zip");
+        if (!zip.isFile() && assetExists(ASSET_R8_RESOURCES)) {
+            copyAsset(ASSET_R8_RESOURCES, zip);
+        }
+        if (!zip.isFile()) {
+            throw new IOException("R8 resources are not bundled");
+        }
+        File destination = r8ResourcesDir();
+        if (destination.exists()) {
+            FileUtils.deleteRecursive(destination);
+        }
+        if (!destination.mkdirs()) {
+            throw new IOException("Cannot create " + destination);
+        }
+        extractZip(zip, destination);
     }
 
     private boolean ecjResourcesReady() {

@@ -20,6 +20,8 @@ public interface BuildTools {
 
     ClassLoader dxClassLoader() throws IOException;
 
+    ClassLoader r8ClassLoader() throws IOException;
+
     File lambdaStubs() throws IOException;
 
     File nativeLibraryDir();

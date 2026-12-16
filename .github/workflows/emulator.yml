@@ -109,6 +109,17 @@ jobs:
             sleep 2
             adb exec-out screencap -p > "$GITHUB_WORKSPACE/screenshots/07-shell.png"
 
+            # Return to the editor and build the generated project with R8 shrinking.
+            adb shell input keyevent 4 || true
+            sleep 2
+            python3 "$GITHUB_WORKSPACE/scripts/emulator_tap_text.py" "Build"
+            sleep 2
+            python3 "$GITHUB_WORKSPACE/scripts/emulator_tap_text.py" "Debug"
+            sleep 2
+            adb exec-out screencap -p > "$GITHUB_WORKSPACE/screenshots/08-build-started.png"
+            python3 "$GITHUB_WORKSPACE/scripts/emulator_wait_text.py" "Build succeeded" 180
+            adb exec-out screencap -p > "$GITHUB_WORKSPACE/screenshots/09-build-succeeded.png"
+
             adb shell dumpsys window | grep -E 'mCurrentFocus|mFocusedApp' || true
 
       - name: Upload screenshots

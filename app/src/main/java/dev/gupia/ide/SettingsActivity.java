@@ -45,6 +45,7 @@ public class SettingsActivity extends AppCompatActivity {
     private MaterialSwitch autoSave;
     private MaterialSwitch lineNumbers;
     private MaterialSwitch ecjProceedOnError;
+    private MaterialSwitch shrinkEnabled;
     private Spinner javaLevel;
     private TextInputEditText storePassword;
     private TextInputEditText keyAlias;
@@ -126,6 +127,7 @@ public class SettingsActivity extends AppCompatActivity {
         autoSave = findViewById(R.id.auto_save);
         lineNumbers = findViewById(R.id.line_numbers);
         ecjProceedOnError = findViewById(R.id.ecj_proceed_on_error);
+        shrinkEnabled = findViewById(R.id.shrink_enabled);
         javaLevel = findViewById(R.id.java_level);
         storePassword = findViewById(R.id.store_password);
         keyAlias = findViewById(R.id.key_alias);
@@ -194,6 +196,8 @@ public class SettingsActivity extends AppCompatActivity {
                 Prefs.setLineNumbers(this, isChecked));
         ecjProceedOnError.setOnCheckedChangeListener((buttonView, isChecked) ->
                 Prefs.setEcjProceedOnError(this, isChecked));
+        shrinkEnabled.setOnCheckedChangeListener((buttonView, isChecked) ->
+                Prefs.setShrink(this, isChecked));
 
         updateValues();
     }
@@ -226,6 +230,7 @@ public class SettingsActivity extends AppCompatActivity {
         autoSave.setChecked(Prefs.autoSave(this));
         lineNumbers.setChecked(Prefs.lineNumbers(this));
         ecjProceedOnError.setChecked(Prefs.ecjProceedOnError(this));
+        shrinkEnabled.setChecked(Prefs.shrink(this));
         javaLevel.setSelection(Prefs.javaLevel(this) >= 8 ? 1 : 0);
         keyAlias.setText(Prefs.keyAlias(this));
         pluginStatus.setText(((GupiaApp) getApplication()).plugins().plugins().size()
@@ -267,7 +272,7 @@ public class SettingsActivity extends AppCompatActivity {
     private void installToolchain() {
         progressDialog = new MaterialAlertDialogBuilder(this)
                 .setTitle("Installing toolchain")
-                .setMessage("Extracting aapt, android.jar, ECJ and dx…")
+                .setMessage("Extracting aapt, android.jar, ECJ, dx and R8…")
                 .setCancelable(false)
                 .create();
         progressDialog.show();

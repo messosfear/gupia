@@ -16,9 +16,11 @@ import dev.gupia.ide.toolchain.Aapt;
 import dev.gupia.ide.toolchain.ApkPackager;
 import dev.gupia.ide.toolchain.ApkSigner;
 import dev.gupia.ide.toolchain.BuildTools;
+import dev.gupia.ide.toolchain.D8Dexer;
 import dev.gupia.ide.toolchain.DxDexer;
 import dev.gupia.ide.toolchain.EcjCompiler;
 import dev.gupia.ide.toolchain.LineConsumer;
+import dev.gupia.ide.toolchain.R8Dexer;
 import dev.gupia.ide.toolchain.SigningConfig;
 import dev.gupia.ide.toolchain.ToolException;
 import dev.gupia.ide.util.FileUtils;
@@ -35,25 +37,32 @@ public final class BuildEngine {
     private final File cacheDir;
     private final boolean proceedOnError;
     private final BuildVariant variant;
+    private final boolean shrink;
     private final AtomicBoolean cancelled = new AtomicBoolean(false);
     private volatile Thread worker;
 
     public BuildEngine(BuildTools tools, SigningConfig signing, File cacheDir) {
-        this(tools, signing, cacheDir, false, BuildVariant.DEBUG);
+        this(tools, signing, cacheDir, false, BuildVariant.DEBUG, false);
     }
 
     public BuildEngine(BuildTools tools, SigningConfig signing, File cacheDir,
                        boolean proceedOnError) {
-        this(tools, signing, cacheDir, proceedOnError, BuildVariant.DEBUG);
+        this(tools, signing, cacheDir, proceedOnError, BuildVariant.DEBUG, false);
     }
 
     public BuildEngine(BuildTools tools, SigningConfig signing, File cacheDir,
                        boolean proceedOnError, BuildVariant variant) {
+        this(tools, signing, cacheDir, proceedOnError, variant, false);
+    }
+
+    public BuildEngine(BuildTools tools, SigningConfig signing, File cacheDir,
+                       boolean proceedOnError, BuildVariant variant, boolean shrink) {
         this.tools = tools;
         this.signing = signing;
         this.cacheDir = cacheDir;
         this.proceedOnError = proceedOnError;
         this.variant = variant == null ? BuildVariant.DEBUG : variant;
+        this.shrink = shrink;
     }
 
     public void cancel() {
@@ -171,13 +180,33 @@ public final class BuildEngine {
         }
         checkCancelled();
 
-        step(listener, "Dexing", 60);
         List<File> dexInputs = new ArrayList<>();
         dexInputs.add(classesDir);
         dexInputs.addAll(project.allJars());
-        List<File> dexFiles = DxDexer.dex(tools.dxClassLoader(), dexInputs, dexDir,
-                project.minSdk, logger);
-        log(logger, "dx: " + dexFiles.size() + " dex file(s)");
+        List<File> dexFiles;
+        if (shrink && R8Dexer.isSupported()) {
+            step(listener, "Shrinking and dexing", 55);
+            log(logger, "r8: " + R8Dexer.VERSION + " shrinking "
+                    + dexInputs.size() + " input(s)");
+            try {
+                dexFiles = R8Dexer.dex(tools.r8ClassLoader(),
+                        tools.androidJar(project.compileSdk), dexInputs, dexDir,
+                        project.minSdk, project.manifest, projectRules(project), logger);
+                log(logger, "r8: " + dexFiles.size() + " dex file(s)");
+            } catch (ToolException e) {
+                log(logger, "r8: " + e.getMessage());
+                log(logger, "r8: falling back to unshrunk dexing");
+                dexFiles = dexWithoutShrinking(tools, project, dexInputs, dexDir, logger);
+            }
+        } else {
+            step(listener, "Dexing", 60);
+            if (shrink) {
+                log(logger, "r8: shrinking requires Android 8.0; dexing without shrinking");
+            } else {
+                log(logger, "shrink: skipped");
+            }
+            dexFiles = dexWithoutShrinking(tools, project, dexInputs, dexDir, logger);
+        }
         checkCancelled();
 
         step(listener, "Packaging", 75);
@@ -196,6 +225,42 @@ public final class BuildEngine {
         step(listener, "Done", 100);
         log(logger, "APK: " + output.getAbsolutePath());
         return output;
+    }
+
+    private List<File> dexWithoutShrinking(BuildTools tools, Project project,
+                                           List<File> dexInputs, File dexDir,
+                                           LineConsumer logger) throws Exception {
+        if (R8Dexer.isSupported()) {
+            try {
+                List<File> dexFiles = D8Dexer.dex(tools.r8ClassLoader(),
+                        tools.androidJar(project.compileSdk), dexInputs, dexDir,
+                        project.minSdk, logger);
+                log(logger, "d8: " + dexFiles.size() + " dex file(s)");
+                return dexFiles;
+            } catch (ToolException e) {
+                log(logger, "d8: " + e.getMessage());
+                log(logger, "d8: falling back to dx");
+            }
+        }
+        List<File> dexFiles = DxDexer.dex(tools.dxClassLoader(), dexInputs, dexDir,
+                project.minSdk, logger);
+        log(logger, "dx: " + dexFiles.size() + " dex file(s)");
+        return dexFiles;
+    }
+
+    private File projectRules(Project project) {
+        File direct = new File(project.root, "proguard-rules.pro");
+        if (direct.isFile()) {
+            return direct;
+        }
+        File parent = project.root.getParentFile();
+        if (parent != null) {
+            File shared = new File(parent, "proguard-rules.pro");
+            if (shared.isFile()) {
+                return shared;
+            }
+        }
+        return null;
     }
 
     private List<File> collectSources(Project project, File genDir) {

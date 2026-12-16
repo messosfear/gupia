@@ -144,6 +144,22 @@
                 android:textSize="11sp" />
 
             <com.google.android.material.materialswitch.MaterialSwitch
+                android:id="@+id/shrink_enabled"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:text="Shrink code with R8"
+                android:textColor="@color/gupia_text" />
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:text="Removes unused classes and members before dexing. Turn this off to skip shrinking and dex with dx."
+                android:textColor="@color/gupia_text_dim"
+                android:textSize="11sp" />
+
+            <com.google.android.material.materialswitch.MaterialSwitch
                 android:id="@+id/ecj_proceed_on_error"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
@@ -260,7 +276,7 @@
             <TextView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:text="Gupia 1.0\nOn-device Android IDE.\n\nBundled tools: aapt (Apache 2.0), Eclipse ECJ (EPL), dx (Apache 2.0), zipalign (Apache 2.0).\nGenerated debug keys are stored in app-private storage."
+                android:text="Gupia 1.0\nOn-device Android IDE.\n\nBundled tools: aapt (Apache 2.0), Eclipse ECJ (EPL), dx (Apache 2.0), R8 (Apache 2.0), zipalign (Apache 2.0).\nGenerated debug keys are stored in app-private storage."
                 android:textColor="@color/gupia_text_dim"
                 android:textSize="12sp" />
         </LinearLayout>

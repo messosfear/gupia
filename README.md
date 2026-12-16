@@ -47,7 +47,8 @@ Gradle / Eclipse project
   - `aapt` native binary for resource compilation, `R.java` generation and
     asset packaging.
   - Eclipse ECJ for Java compilation.
-  - Android `dx` for dexing.
+  - R8 for code shrinking and dexing, with D8 for unshrunk dexing and `dx` as
+    the fallback on Android versions below 8.0.
   - `zipalign` for 4-byte alignment.
   - A small v1 JAR signer and a from-scratch APK Signature Scheme v2 signer.
 - **Editor**
@@ -66,6 +67,7 @@ Gradle / Eclipse project
     directory.
 - **Build and install**
   - Build console with per-step progress.
+  - Code shrinking with R8, enabled by default and switchable in Settings.
   - Debug and release variants. Debug builds are marked debuggable and use a
     generated debug key. Release builds are not debuggable, require an imported
     signing keystore, and produce a separate `-release.apk`.
@@ -136,8 +138,10 @@ Run the host unit tests with:
 
 - The bundled `android.jar` is Android 35. A different SDK can be selected in
   Settings; Gupia looks for `platforms/android-<api>/android.jar`.
-- ECJ and dx run in-process through `DexClassLoader` from `classes.dex` archives
-  stored in `assets/tools/`.
+- ECJ, R8 and D8 run in-process through `DexClassLoader` from `classes.dex`
+  archives stored in `assets/tools/`. R8 is version 8.2.33. Code shrinking is
+  enabled by default and can be disabled in Settings; disabling it uses D8, or
+  `dx` on Android versions below 8.0.
 - `aapt` and `zipalign` are packaged as `jniLibs/*/libaapt.so` and
   `libzipalign.so`, then executed from `nativeLibraryDir`. Their shared-library
   dependencies are packaged next to them and found through
@@ -159,6 +163,9 @@ Run the host unit tests with:
   and ADT library manifests, but it is not a complete Gradle manifest merger.
 - Gradle itself is not executed. Gupia reads the Gradle model and builds with
   its own aapt/ECJ/dx pipeline.
-- AAPT2, AndroidX resource shrinking, R8 and Play App Signing are not included.
-- The bundled tools keep their upstream licenses: aapt, dx and zipalign are
-  Apache 2.0; Eclipse ECJ is EPL-2.0; `android.jar` comes from the Android SDK.
+- AAPT2 and resource shrinking are not included. R8 shrinks code only; the
+  current AAPT1 resource pipeline does not produce the proto resource table
+  needed by R8's resource shrinker.
+- The bundled tools keep their upstream licenses: aapt, dx, R8/D8 and zipalign
+  are Apache 2.0; Eclipse ECJ is EPL-2.0; `android.jar` comes from the Android
+  SDK.
