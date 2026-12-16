@@ -348,7 +348,7 @@ public class EditorActivity extends AppCompatActivity {
                 } catch (Exception ignored) {
                 }
                 JavaLanguageServer server = new JavaLanguageServer(root,
-                        loaded.allSourceDirs(), androidJar);
+                        loaded.allSourceDirs(), androidJar, loaded.allJars());
                 File jar = androidJar;
                 runOnUiThread(() -> {
                     project = loaded;
@@ -377,7 +377,7 @@ public class EditorActivity extends AppCompatActivity {
         }
         UiUtils.toast(this, "Indexing…");
         JavaLanguageServer server = new JavaLanguageServer(root, project.allSourceDirs(),
-                androidJar);
+                androidJar, project.allJars());
         languageServer = server;
         for (Tab tab : tabs.values()) {
             tab.view.setLanguageServer(server);
@@ -798,7 +798,7 @@ public class EditorActivity extends AppCompatActivity {
                         ? "generated debug key" : "release keystore"));
                 BuildEngine engine = new BuildEngine(toolchain, signing, getCacheDir(),
                         Prefs.ecjProceedOnError(this), variant, Prefs.shrink(this),
-                        Prefs.dexer(this));
+                        Prefs.dexer(this), Prefs.ecjFlags(this));
                 activeBuild = engine;
                 if (cancelRequested) {
                     engine.cancel();

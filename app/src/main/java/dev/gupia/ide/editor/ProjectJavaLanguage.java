@@ -8,6 +8,7 @@ import java.io.File;
 import java.util.List;
 
 import dev.gupia.ide.lang.JavaCompletion;
+import dev.gupia.ide.lang.JavaImportEdit;
 import dev.gupia.ide.lang.JavaLanguageServer;
 import io.github.rosemoe.sora.lang.completion.CompletionHelper;
 import io.github.rosemoe.sora.lang.completion.CompletionItemKind;
@@ -15,7 +16,9 @@ import io.github.rosemoe.sora.lang.completion.CompletionPublisher;
 import io.github.rosemoe.sora.lang.completion.SimpleCompletionItem;
 import io.github.rosemoe.sora.langs.java.JavaLanguage;
 import io.github.rosemoe.sora.text.CharPosition;
+import io.github.rosemoe.sora.text.Content;
 import io.github.rosemoe.sora.text.ContentReference;
+import io.github.rosemoe.sora.widget.CodeEditor;
 
 /** Java highlighting plus project-aware completion from JavaLanguageServer. */
 final class ProjectJavaLanguage extends JavaLanguage {
@@ -45,8 +48,46 @@ final class ProjectJavaLanguage extends JavaLanguage {
         for (JavaCompletion completion : completions) {
             publisher.checkCancelled();
             String detail = completion.detail == null ? "" : completion.detail;
-            publisher.addItem(new SimpleCompletionItem(completion.label, detail,
-                    prefix.length(), completion.label).kind(kind(completion.kind)));
+            if (completion.importName != null && !completion.importName.isEmpty()) {
+                publisher.addItem(new ImportCompletionItem(completion.label, detail,
+                        prefix.length(), completion.label, completion.importName)
+                        .kind(kind(completion.kind)));
+            } else {
+                publisher.addItem(new SimpleCompletionItem(completion.label, detail,
+                        prefix.length(), completion.label).kind(kind(completion.kind)));
+            }
+        }
+    }
+
+    private static final class ImportCompletionItem extends SimpleCompletionItem {
+        private final String importName;
+
+        ImportCompletionItem(CharSequence label, CharSequence desc, int prefixLength,
+                             String commitText, String importName) {
+            super(label, desc, prefixLength, commitText);
+            this.importName = importName;
+        }
+
+        @Override
+        public void performCompletion(@NonNull CodeEditor editor, @NonNull Content text,
+                                      int line, int column) {
+            String source = text.toString();
+            if (!JavaImportEdit.needsImport(source, importName)) {
+                super.performCompletion(editor, text, line, column);
+                return;
+            }
+            JavaImportEdit.Insertion insertion = JavaImportEdit.insertion(source, importName);
+            int lineDelta = 0;
+            if (insertion.line < line) {
+                lineDelta = insertion.linesAdded();
+            } else if (insertion.line == line && !insertion.text.startsWith("\n")
+                    && insertion.column <= column) {
+                lineDelta = insertion.linesAdded();
+            }
+            super.performCompletion(editor, text, line, column);
+            text.insert(insertion.line, insertion.column, insertion.text);
+            editor.setSelection(line + lineDelta,
+                    column - prefixLength + commitText.length());
         }
     }
 

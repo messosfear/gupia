@@ -49,18 +49,32 @@ public final class JavaLanguageServer {
 
     private final File root;
     private final List<File> sourceDirs;
-    private final File androidJar;
+    private final List<File> classpathJars = new ArrayList<>();
     private final Map<String, ClassInfo> projectClasses = new ConcurrentHashMap<>();
     private final Map<String, List<ClassInfo>> projectBySimple = new ConcurrentHashMap<>();
-    private final Map<String, String> androidBySimple = new ConcurrentHashMap<>();
-    private final Set<String> androidFqns = new LinkedHashSet<>();
+    private final Map<String, List<String>> classpathBySimple = new ConcurrentHashMap<>();
+    private final Set<String> classpathFqns = new LinkedHashSet<>();
     private final Set<String> packageNames = new LinkedHashSet<>();
     private volatile boolean indexed;
 
     public JavaLanguageServer(File root, List<File> sourceDirs, File androidJar) {
+        this(root, sourceDirs, androidJar, Collections.emptyList());
+    }
+
+    public JavaLanguageServer(File root, List<File> sourceDirs, File androidJar,
+                              List<File> libraryJars) {
         this.root = root;
         this.sourceDirs = new ArrayList<>(sourceDirs);
-        this.androidJar = androidJar;
+        if (androidJar != null && androidJar.isFile()) {
+            classpathJars.add(androidJar);
+        }
+        if (libraryJars != null) {
+            for (File jar : libraryJars) {
+                if (jar != null && jar.isFile() && !classpathJars.contains(jar)) {
+                    classpathJars.add(jar);
+                }
+            }
+        }
     }
 
     public boolean isIndexed() {
@@ -70,6 +84,8 @@ public final class JavaLanguageServer {
     public void index() {
         projectClasses.clear();
         projectBySimple.clear();
+        classpathBySimple.clear();
+        classpathFqns.clear();
         packageNames.clear();
         for (File dir : sourceDirs) {
             if (!dir.isDirectory()) {
@@ -79,7 +95,7 @@ public final class JavaLanguageServer {
                 indexFile(file);
             }
         }
-        indexAndroid();
+        indexClasspath();
         indexed = true;
     }
 
@@ -108,32 +124,31 @@ public final class JavaLanguageServer {
         }
     }
 
-    private void indexAndroid() {
-        if (androidJar == null || !androidJar.isFile() || !androidBySimple.isEmpty()) {
-            return;
-        }
-        try (JarFile jar = new JarFile(androidJar)) {
-            java.util.Enumeration<java.util.jar.JarEntry> entries = jar.entries();
-            while (entries.hasMoreElements()) {
-                String name = entries.nextElement().getName();
-                if (!name.endsWith(".class") || name.contains("$")
-                        || name.startsWith("META-INF/")) {
-                    continue;
-                }
-                String fqn = name.substring(0, name.length() - 6).replace('/', '.');
-                if (fqn.startsWith("java.") || fqn.startsWith("javax.")
-                        || fqn.startsWith("android.") || fqn.startsWith("org.")
-                        || fqn.startsWith("dalvik.")) {
-                    androidFqns.add(fqn);
+    private void indexClasspath() {
+        for (File jar : classpathJars) {
+            try (JarFile archive = new JarFile(jar)) {
+                java.util.Enumeration<java.util.jar.JarEntry> entries = archive.entries();
+                while (entries.hasMoreElements()) {
+                    String name = entries.nextElement().getName();
+                    if (!name.endsWith(".class") || name.contains("$")
+                            || name.startsWith("META-INF/")
+                            || name.equals("module-info.class")) {
+                        continue;
+                    }
+                    String fqn = name.substring(0, name.length() - 6).replace('/', '.');
+                    if (!classpathFqns.add(fqn)) {
+                        continue;
+                    }
                     int dot = fqn.lastIndexOf('.');
                     String simple = dot < 0 ? fqn : fqn.substring(dot + 1);
-                    androidBySimple.putIfAbsent(simple, fqn);
+                    classpathBySimple.computeIfAbsent(simple, key -> new ArrayList<>())
+                            .add(fqn);
                     if (dot > 0) {
                         addPackageAndParents(fqn.substring(0, dot));
                     }
                 }
+            } catch (IOException ignored) {
             }
-        } catch (IOException ignored) {
         }
     }
 
@@ -186,13 +201,16 @@ public final class JavaLanguageServer {
         for (Map.Entry<String, List<ClassInfo>> entry : projectBySimple.entrySet()) {
             if (entry.getKey().toLowerCase(Locale.ROOT).startsWith(lower)) {
                 for (ClassInfo info : entry.getValue()) {
-                    out.add(new JavaCompletion(info.simpleName, info.fqn, info.kind));
+                    out.add(new JavaCompletion(info.simpleName, info.fqn, info.kind,
+                            info.fqn));
                 }
             }
         }
-        for (Map.Entry<String, String> entry : androidBySimple.entrySet()) {
+        for (Map.Entry<String, List<String>> entry : classpathBySimple.entrySet()) {
             if (entry.getKey().toLowerCase(Locale.ROOT).startsWith(lower)) {
-                out.add(new JavaCompletion(entry.getKey(), entry.getValue(), "class"));
+                for (String fqn : entry.getValue()) {
+                    out.add(new JavaCompletion(entry.getKey(), fqn, "class", fqn));
+                }
             }
         }
         for (String pkg : packageNames) {
@@ -249,8 +267,10 @@ public final class JavaLanguageServer {
             for (Class<?> nested : resolved.clazz.getClasses()) {
                 if (Modifier.isPublic(nested.getModifiers())
                         && nested.getSimpleName().toLowerCase(Locale.ROOT).startsWith(lower)) {
+                    String nestedName = nested.getCanonicalName();
                     out.add(new JavaCompletion(nested.getSimpleName(),
-                            nested.getName(), "class"));
+                            nestedName == null ? nested.getName() : nestedName,
+                            "class", nestedName == null ? nested.getName() : nestedName));
                 }
             }
         } else if (resolved.info != null) {
@@ -260,18 +280,19 @@ public final class JavaLanguageServer {
                 }
             }
         } else if (resolved.packageName != null) {
-            for (String fqn : androidFqns) {
+            for (String fqn : classpathFqns) {
                 if (fqn.startsWith(resolved.packageName + ".")) {
                     String rest = fqn.substring(resolved.packageName.length() + 1);
                     if (!rest.contains(".") && rest.toLowerCase(Locale.ROOT).startsWith(lower)) {
-                        out.add(new JavaCompletion(rest, fqn, "class"));
+                        out.add(new JavaCompletion(rest, fqn, "class", fqn));
                     }
                 }
             }
             for (ClassInfo info : projectClasses.values()) {
                 if (info.packageName.equals(resolved.packageName)
                         && info.simpleName.toLowerCase(Locale.ROOT).startsWith(lower)) {
-                    out.add(new JavaCompletion(info.simpleName, info.fqn, info.kind));
+                    out.add(new JavaCompletion(info.simpleName, info.fqn, info.kind,
+                            info.fqn));
                 }
             }
         }
@@ -327,7 +348,7 @@ public final class JavaLanguageServer {
         if (classOnly != null) {
             return classOnly;
         }
-        if (androidFqns.contains(name)) {
+        if (classpathFqns.contains(name)) {
             Resolved resolved = reflect(name);
             if (resolved != null) {
                 return resolved;
@@ -368,11 +389,13 @@ public final class JavaLanguageServer {
                 }
             }
         }
-        String android = androidBySimple.get(type);
-        if (android != null) {
-            Resolved reflected = reflect(android);
-            if (reflected != null) {
-                return reflected;
+        List<String> classpathMatches = classpathBySimple.get(type);
+        if (classpathMatches != null) {
+            for (String fqn : classpathMatches) {
+                Resolved reflected = reflect(fqn);
+                if (reflected != null) {
+                    return reflected;
+                }
             }
         }
         Resolved javaLang = reflect("java.lang." + type);
@@ -419,7 +442,7 @@ public final class JavaLanguageServer {
         }
         if (current.packageName != null) {
             String fqn = current.packageName + "." + name;
-            if (androidFqns.contains(fqn)) {
+            if (classpathFqns.contains(fqn)) {
                 return reflect(fqn);
             }
             ClassInfo info = projectClasses.get(fqn);

@@ -22,8 +22,8 @@ public final class EcjCompiler {
 
     public static boolean compile(ClassLoader loader, File androidJar, File lambdaStubs,
                                   List<File> classpath, List<File> sources, File classesDir,
-                                  int javaLevel, boolean proceedOnError, LineConsumer log)
-            throws ToolException {
+                                  int javaLevel, boolean proceedOnError, String extraFlags,
+                                  LineConsumer log) throws ToolException {
         if (!classesDir.exists() && !classesDir.mkdirs()) {
             throw new ToolException("Cannot create classes directory " + classesDir);
         }
@@ -70,6 +70,7 @@ public final class EcjCompiler {
                 arguments.add(cp.toString());
             }
         }
+        arguments.addAll(parseFlags(extraFlags));
         for (File source : sources) {
             arguments.add(source.getAbsolutePath());
         }
@@ -103,6 +104,44 @@ public final class EcjCompiler {
             logStackTrace(e, log);
             throw new ToolException("Cannot start the Java compiler: " + e.getMessage(), e);
         }
+    }
+
+    static List<String> parseFlags(String raw) {
+        List<String> result = new ArrayList<>();
+        if (raw == null || raw.trim().isEmpty()) {
+            return result;
+        }
+        StringBuilder current = new StringBuilder();
+        char quote = 0;
+        boolean escaping = false;
+        for (int i = 0; i < raw.length(); i++) {
+            char c = raw.charAt(i);
+            if (escaping) {
+                current.append(c);
+                escaping = false;
+            } else if (c == '\\') {
+                escaping = true;
+            } else if (quote != 0) {
+                if (c == quote) {
+                    quote = 0;
+                } else {
+                    current.append(c);
+                }
+            } else if (c == '"' || c == '\'') {
+                quote = c;
+            } else if (Character.isWhitespace(c)) {
+                if (current.length() > 0) {
+                    result.add(current.toString());
+                    current.setLength(0);
+                }
+            } else {
+                current.append(c);
+            }
+        }
+        if (current.length() > 0) {
+            result.add(current.toString());
+        }
+        return result;
     }
 
     private static void logStackTrace(Throwable error, LineConsumer log) {

@@ -25,6 +25,7 @@ public final class Prefs {
     private static final String KEY_ECJ_PROCEED_ON_ERROR = "ecj_proceed_on_error";
     private static final String KEY_SHRINK = "shrink";
     private static final String KEY_DEXER = "dexer";
+    private static final String KEY_ECJ_FLAGS = "ecj_flags";
 
     private Prefs() {
     }
@@ -118,6 +119,14 @@ public final class Prefs {
 
     public static void setDexer(Context context, Dexer dexer) {
         get(context).edit().putString(KEY_DEXER, dexer.name()).apply();
+    }
+
+    public static String ecjFlags(Context context) {
+        return get(context).getString(KEY_ECJ_FLAGS, "");
+    }
+
+    public static void setEcjFlags(Context context, String flags) {
+        get(context).edit().putString(KEY_ECJ_FLAGS, flags == null ? "" : flags).apply();
     }
 
     public static boolean lineNumbers(Context context) {

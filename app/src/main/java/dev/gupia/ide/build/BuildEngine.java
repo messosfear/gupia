@@ -40,6 +40,7 @@ public final class BuildEngine {
     private final BuildVariant variant;
     private final boolean shrink;
     private final Dexer dexer;
+    private final String ecjFlags;
     private final AtomicBoolean cancelled = new AtomicBoolean(false);
     private volatile Thread worker;
 
@@ -65,6 +66,12 @@ public final class BuildEngine {
     public BuildEngine(BuildTools tools, SigningConfig signing, File cacheDir,
                        boolean proceedOnError, BuildVariant variant, boolean shrink,
                        Dexer dexer) {
+        this(tools, signing, cacheDir, proceedOnError, variant, shrink, dexer, "");
+    }
+
+    public BuildEngine(BuildTools tools, SigningConfig signing, File cacheDir,
+                       boolean proceedOnError, BuildVariant variant, boolean shrink,
+                       Dexer dexer, String ecjFlags) {
         this.tools = tools;
         this.signing = signing;
         this.cacheDir = cacheDir;
@@ -72,6 +79,7 @@ public final class BuildEngine {
         this.variant = variant == null ? BuildVariant.DEBUG : variant;
         this.shrink = shrink;
         this.dexer = dexer == null ? Dexer.DX : dexer;
+        this.ecjFlags = ecjFlags == null ? "" : ecjFlags;
     }
 
     public void cancel() {
@@ -173,10 +181,11 @@ public final class BuildEngine {
         }
         step(listener, "Compiling Java", 35);
         log(logger, "ecj: " + sources.size() + " source files"
-                + (proceedOnError ? " (-proceedOnError)" : ""));
+                + (proceedOnError ? " (-proceedOnError)" : "")
+                + (ecjFlags.trim().isEmpty() ? "" : " (custom flags: " + ecjFlags + ")"));
         boolean ok = EcjCompiler.compile(tools.ecjClassLoader(), tools.androidJar(project.compileSdk),
                 tools.lambdaStubs(), project.allJars(), sources, classesDir, level,
-                proceedOnError, logger);
+                proceedOnError, ecjFlags, logger);
         if (!ok && !proceedOnError) {
             throw new ToolException("Java compilation failed. See the output above.");
         }
@@ -222,11 +231,13 @@ public final class BuildEngine {
         step(listener, "Packaging", 75);
         File unsigned = new File(buildDir, "unsigned.apk");
         ApkPackager.packageApk(project, resourcesAp, dexFiles, unsigned, logger);
+        log(logger, "unsigned: " + FileUtils.humanSize(unsigned.length()));
         checkCancelled();
 
         step(listener, "Signing", 85);
         File signed = new File(buildDir, "signed.apk");
         ApkSigner.sign(unsigned, signed, signing, tools, logger);
+        log(logger, "signed: " + FileUtils.humanSize(signed.length()));
         checkCancelled();
 
         File output = project.apkOutput(variant);

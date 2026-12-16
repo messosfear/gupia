@@ -5,6 +5,8 @@ import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.net.Uri;
 import android.os.Build;
+import android.text.Editable;
+import android.text.TextWatcher;
 import android.os.Bundle;
 import android.os.Environment;
 import android.provider.Settings;
@@ -50,6 +52,7 @@ public class SettingsActivity extends AppCompatActivity {
     private View dexerGroup;
     private Spinner dexerMode;
     private Spinner javaLevel;
+    private TextInputEditText ecjFlags;
     private TextInputEditText storePassword;
     private TextInputEditText keyAlias;
     private TextInputEditText keyPassword;
@@ -134,6 +137,7 @@ public class SettingsActivity extends AppCompatActivity {
         dexerGroup = findViewById(R.id.dexer_group);
         dexerMode = findViewById(R.id.dexer_mode);
         javaLevel = findViewById(R.id.java_level);
+        ecjFlags = findViewById(R.id.ecj_flags);
         storePassword = findViewById(R.id.store_password);
         keyAlias = findViewById(R.id.key_alias);
         keyPassword = findViewById(R.id.key_password);
@@ -222,6 +226,20 @@ public class SettingsActivity extends AppCompatActivity {
             Prefs.setShrink(this, isChecked);
             updateDexerVisibility();
         });
+        ecjFlags.addTextChangedListener(new TextWatcher() {
+            @Override
+            public void beforeTextChanged(CharSequence s, int start, int count, int after) {
+            }
+
+            @Override
+            public void onTextChanged(CharSequence s, int start, int before, int count) {
+            }
+
+            @Override
+            public void afterTextChanged(Editable s) {
+                Prefs.setEcjFlags(SettingsActivity.this, s.toString());
+            }
+        });
 
         updateValues();
     }
@@ -258,6 +276,7 @@ public class SettingsActivity extends AppCompatActivity {
         dexerMode.setSelection(Prefs.dexer(this).ordinal());
         updateDexerVisibility();
         javaLevel.setSelection(Prefs.javaLevel(this) >= 8 ? 1 : 0);
+        ecjFlags.setText(Prefs.ecjFlags(this));
         keyAlias.setText(Prefs.keyAlias(this));
         pluginStatus.setText(((GupiaApp) getApplication()).plugins().plugins().size()
                 + " plugin(s) installed. Manage built-in and external plugins.");

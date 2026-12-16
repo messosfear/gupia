@@ -57,8 +57,9 @@ Gradle / Eclipse project
     provides the editing surface, incremental highlighting, completion UI,
     undo/redo, find/replace, line numbers, text actions and large-file handling.
   - Java highlighting and completion use Sora's `language-java` module together
-    with the project index, `android.jar` class names and reflection over
-    framework members.
+    with the project index, `android.jar` class names, project/local JAR class
+    names and reflection over framework members. Unimported classes are
+    suggested too; accepting one inserts its import when needed.
   - XML, Gradle and properties highlighting use small Sora language adapters.
   - Kotlin highlighting and completion through the built-in Kotlin plugin.
   - Tabs, go-to-line and the IDE's find/replace bar.
@@ -70,9 +71,14 @@ Gradle / Eclipse project
   - Build console with per-step progress.
   - Code shrinking with R8, enabled by default and switchable in Settings.
   - Dexer choice for unshrunk builds: Auto, D8, or dx. The default is dx.
+  - Custom ECJ flags, configured in Settings and appended to the compiler
+    command line.
   - Debug and release variants. Debug builds are marked debuggable and use a
     generated debug key. Release builds are not debuggable, require an imported
-    signing keystore, and produce a separate `-release.apk`.
+    signing keystore, and produce a separate `-release.apk`. Both variants use
+    the same resource, dex and packaging pipeline; a larger release APK is
+    normally caused by the release signing key/certificate. The build log
+    reports the unsigned and signed sizes.
   - Debug keystore generated on first use, or import a PKCS#12 or JKS keystore
     in Settings.
   - Share or install the finished APK through a `FileProvider`.
@@ -146,7 +152,8 @@ Run the host unit tests with:
   archives stored in `assets/tools/`. R8 is version 8.2.33. R8 is loaded only
   for shrink builds. D8 is loaded only when Auto/D8 is selected or R8 fails.
   The classloader is cached for later builds. The default unshrunk dexer is
-  `dx`, which does not load R8/D8.
+  `dx`, which does not load R8/D8. Extra ECJ flags from Settings are appended
+  before the source file list; quoted values are kept together.
 - `aapt` and `zipalign` are packaged as `jniLibs/*/libaapt.so` and
   `libzipalign.so`, then executed from `nativeLibraryDir`. Their shared-library
   dependencies are packaged next to them and found through
