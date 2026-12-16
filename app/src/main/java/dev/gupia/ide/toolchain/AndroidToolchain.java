@@ -28,7 +28,8 @@ import dev.gupia.ide.util.Prefs;
 /**
  * Owns the on-device copy of the toolchain: android.jar, ECJ, dx, aapt and
  * zipalign. Tools are bundled in the APK and extracted on first use. R8/D8 are
- * optional and extracted only when shrinking is enabled.
+ * optional and extracted only when a shrink build or the D8/Auto dexer needs
+ * them.
  */
 public final class AndroidToolchain implements BuildTools {
 

@@ -7,6 +7,8 @@ import java.io.File;
 import java.util.HashSet;
 import java.util.Set;
 
+import dev.gupia.ide.toolchain.Dexer;
+
 public final class Prefs {
 
     private static final String NAME = "gupia";
@@ -22,6 +24,7 @@ public final class Prefs {
     private static final String KEY_DISABLED_PLUGINS = "disabled_plugins";
     private static final String KEY_ECJ_PROCEED_ON_ERROR = "ecj_proceed_on_error";
     private static final String KEY_SHRINK = "shrink";
+    private static final String KEY_DEXER = "dexer";
 
     private Prefs() {
     }
@@ -102,6 +105,19 @@ public final class Prefs {
 
     public static void setShrink(Context context, boolean value) {
         get(context).edit().putBoolean(KEY_SHRINK, value).apply();
+    }
+
+    public static Dexer dexer(Context context) {
+        String value = get(context).getString(KEY_DEXER, Dexer.DX.name());
+        try {
+            return Dexer.valueOf(value);
+        } catch (IllegalArgumentException e) {
+            return Dexer.DX;
+        }
+    }
+
+    public static void setDexer(Context context, Dexer dexer) {
+        get(context).edit().putString(KEY_DEXER, dexer.name()).apply();
     }
 
     public static boolean lineNumbers(Context context) {

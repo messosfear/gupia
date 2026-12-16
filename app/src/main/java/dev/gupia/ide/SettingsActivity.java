@@ -28,6 +28,7 @@ import com.google.android.material.textfield.TextInputEditText;
 import java.io.File;
 
 import dev.gupia.ide.toolchain.AndroidToolchain;
+import dev.gupia.ide.toolchain.Dexer;
 import dev.gupia.ide.toolchain.KeyStoreManager;
 import dev.gupia.ide.util.Prefs;
 import dev.gupia.ide.util.SafUtils;
@@ -46,6 +47,8 @@ public class SettingsActivity extends AppCompatActivity {
     private MaterialSwitch lineNumbers;
     private MaterialSwitch ecjProceedOnError;
     private MaterialSwitch shrinkEnabled;
+    private View dexerGroup;
+    private Spinner dexerMode;
     private Spinner javaLevel;
     private TextInputEditText storePassword;
     private TextInputEditText keyAlias;
@@ -128,6 +131,8 @@ public class SettingsActivity extends AppCompatActivity {
         lineNumbers = findViewById(R.id.line_numbers);
         ecjProceedOnError = findViewById(R.id.ecj_proceed_on_error);
         shrinkEnabled = findViewById(R.id.shrink_enabled);
+        dexerGroup = findViewById(R.id.dexer_group);
+        dexerMode = findViewById(R.id.dexer_mode);
         javaLevel = findViewById(R.id.java_level);
         storePassword = findViewById(R.id.store_password);
         keyAlias = findViewById(R.id.key_alias);
@@ -154,6 +159,23 @@ public class SettingsActivity extends AppCompatActivity {
         findViewById(R.id.save_signing).setOnClickListener(v -> saveSigning());
         findViewById(R.id.manage_plugins).setOnClickListener(v ->
                 startActivity(new Intent(this, PluginsActivity.class)));
+
+        ArrayAdapter<String> dexers = new ArrayAdapter<>(this,
+                android.R.layout.simple_spinner_dropdown_item,
+                new String[]{"Auto (D8 on Android 8.0+)", "D8", "dx"});
+        dexerMode.setAdapter(dexers);
+        dexerMode.setSelection(Prefs.dexer(this).ordinal());
+        dexerMode.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener() {
+            @Override
+            public void onItemSelected(android.widget.AdapterView<?> parent, View view,
+                                       int position, long id) {
+                Prefs.setDexer(SettingsActivity.this, Dexer.values()[position]);
+            }
+
+            @Override
+            public void onNothingSelected(android.widget.AdapterView<?> parent) {
+            }
+        });
 
         ArrayAdapter<String> levels = new ArrayAdapter<>(this,
                 android.R.layout.simple_spinner_dropdown_item,
@@ -196,8 +218,10 @@ public class SettingsActivity extends AppCompatActivity {
                 Prefs.setLineNumbers(this, isChecked));
         ecjProceedOnError.setOnCheckedChangeListener((buttonView, isChecked) ->
                 Prefs.setEcjProceedOnError(this, isChecked));
-        shrinkEnabled.setOnCheckedChangeListener((buttonView, isChecked) ->
-                Prefs.setShrink(this, isChecked));
+        shrinkEnabled.setOnCheckedChangeListener((buttonView, isChecked) -> {
+            Prefs.setShrink(this, isChecked);
+            updateDexerVisibility();
+        });
 
         updateValues();
     }
@@ -231,10 +255,16 @@ public class SettingsActivity extends AppCompatActivity {
         lineNumbers.setChecked(Prefs.lineNumbers(this));
         ecjProceedOnError.setChecked(Prefs.ecjProceedOnError(this));
         shrinkEnabled.setChecked(Prefs.shrink(this));
+        dexerMode.setSelection(Prefs.dexer(this).ordinal());
+        updateDexerVisibility();
         javaLevel.setSelection(Prefs.javaLevel(this) >= 8 ? 1 : 0);
         keyAlias.setText(Prefs.keyAlias(this));
         pluginStatus.setText(((GupiaApp) getApplication()).plugins().plugins().size()
                 + " plugin(s) installed. Manage built-in and external plugins.");
+    }
+
+    private void updateDexerVisibility() {
+        dexerGroup.setVisibility(Prefs.shrink(this) ? View.GONE : View.VISIBLE);
     }
 
     private void saveSigning() {

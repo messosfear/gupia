@@ -17,6 +17,7 @@ import dev.gupia.ide.toolchain.ApkPackager;
 import dev.gupia.ide.toolchain.ApkSigner;
 import dev.gupia.ide.toolchain.BuildTools;
 import dev.gupia.ide.toolchain.D8Dexer;
+import dev.gupia.ide.toolchain.Dexer;
 import dev.gupia.ide.toolchain.DxDexer;
 import dev.gupia.ide.toolchain.EcjCompiler;
 import dev.gupia.ide.toolchain.LineConsumer;
@@ -38,6 +39,7 @@ public final class BuildEngine {
     private final boolean proceedOnError;
     private final BuildVariant variant;
     private final boolean shrink;
+    private final Dexer dexer;
     private final AtomicBoolean cancelled = new AtomicBoolean(false);
     private volatile Thread worker;
 
@@ -57,12 +59,19 @@ public final class BuildEngine {
 
     public BuildEngine(BuildTools tools, SigningConfig signing, File cacheDir,
                        boolean proceedOnError, BuildVariant variant, boolean shrink) {
+        this(tools, signing, cacheDir, proceedOnError, variant, shrink, Dexer.DX);
+    }
+
+    public BuildEngine(BuildTools tools, SigningConfig signing, File cacheDir,
+                       boolean proceedOnError, BuildVariant variant, boolean shrink,
+                       Dexer dexer) {
         this.tools = tools;
         this.signing = signing;
         this.cacheDir = cacheDir;
         this.proceedOnError = proceedOnError;
         this.variant = variant == null ? BuildVariant.DEBUG : variant;
         this.shrink = shrink;
+        this.dexer = dexer == null ? Dexer.DX : dexer;
     }
 
     public void cancel() {
@@ -193,10 +202,11 @@ public final class BuildEngine {
                         tools.androidJar(project.compileSdk), dexInputs, dexDir,
                         project.minSdk, project.manifest, projectRules(project), logger);
                 log(logger, "r8: " + dexFiles.size() + " dex file(s)");
+                log(logger, "dexer: r8");
             } catch (ToolException | IOException e) {
                 log(logger, "r8: " + e.getMessage());
                 log(logger, "r8: falling back to unshrunk dexing");
-                dexFiles = dexWithD8Fallback(tools, project, dexInputs, dexDir, logger);
+                dexFiles = dexWithMode(dexer, tools, project, dexInputs, dexDir, logger);
             }
         } else {
             step(listener, "Dexing", 60);
@@ -205,7 +215,7 @@ public final class BuildEngine {
             } else {
                 log(logger, "shrink: skipped");
             }
-            dexFiles = dexWithDx(tools, project, dexInputs, dexDir, logger);
+            dexFiles = dexWithMode(dexer, tools, project, dexInputs, dexDir, logger);
         }
         checkCancelled();
 
@@ -227,6 +237,21 @@ public final class BuildEngine {
         return output;
     }
 
+    private List<File> dexWithMode(Dexer mode, BuildTools tools, Project project,
+                                   List<File> dexInputs, File dexDir,
+                                   LineConsumer logger) throws Exception {
+        if (mode == Dexer.DX) {
+            return dexWithDx(tools, project, dexInputs, dexDir, logger);
+        }
+        if (!R8Dexer.isSupported()) {
+            if (mode == Dexer.D8) {
+                log(logger, "d8: requires Android 8.0; falling back to dx");
+            }
+            return dexWithDx(tools, project, dexInputs, dexDir, logger);
+        }
+        return dexWithD8Fallback(tools, project, dexInputs, dexDir, logger);
+    }
+
     private List<File> dexWithD8Fallback(BuildTools tools, Project project,
                                          List<File> dexInputs, File dexDir,
                                          LineConsumer logger) throws Exception {
@@ -235,6 +260,7 @@ public final class BuildEngine {
                     tools.androidJar(project.compileSdk), dexInputs, dexDir,
                     project.minSdk, logger);
             log(logger, "d8: " + dexFiles.size() + " dex file(s)");
+            log(logger, "dexer: d8");
             return dexFiles;
         } catch (ToolException | IOException e) {
             log(logger, "d8: " + e.getMessage());
@@ -249,6 +275,7 @@ public final class BuildEngine {
         List<File> dexFiles = DxDexer.dex(tools.dxClassLoader(), dexInputs, dexDir,
                 project.minSdk, logger);
         log(logger, "dx: " + dexFiles.size() + " dex file(s)");
+        log(logger, "dexer: dx");
         return dexFiles;
     }
 

@@ -155,9 +155,38 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="4dp"
-                android:text="Removes unused classes and members before dexing. Turn this off to skip shrinking and dex with dx."
+                android:text="Removes unused classes and members before dexing. Turn this off to choose a dexer below."
                 android:textColor="@color/gupia_text_dim"
                 android:textSize="11sp" />
+
+            <LinearLayout
+                android:id="@+id/dexer_group"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:orientation="vertical"
+                android:visibility="gone">
+
+                <TextView
+                    style="@style/SettingsHeader"
+                    android:layout_marginTop="16dp"
+                    android:text="DEXER (WHEN SHRINKING IS OFF)" />
+
+                <Spinner
+                    android:id="@+id/dexer_mode"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:background="@color/gupia_surface"
+                    android:padding="10dp" />
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:text="Auto uses D8 on Android 8.0+ and dx on older devices. D8 falls back to dx on failure. dx avoids loading R8/D8."
+                    android:textColor="@color/gupia_text_dim"
+                    android:textSize="11sp" />
+            </LinearLayout>
 
             <com.google.android.material.materialswitch.MaterialSwitch
                 android:id="@+id/ecj_proceed_on_error"
