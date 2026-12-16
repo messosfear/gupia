@@ -113,6 +113,28 @@ jobs:
             python3 "$GITHUB_WORKSPACE/scripts/emulator_tap_text.py" "Close" || true
             sleep 2
 
+            # Select D8 explicitly and build again to exercise the D8 path.
+            adb shell input tap 980 180
+            sleep 1
+            python3 "$GITHUB_WORKSPACE/scripts/emulator_tap_text.py" "Settings"
+            sleep 2
+            adb shell input swipe 540 1800 540 600 600
+            sleep 2
+            python3 "$GITHUB_WORKSPACE/scripts/emulator_tap_text.py" "dx"
+            sleep 1
+            python3 "$GITHUB_WORKSPACE/scripts/emulator_tap_text.py" "D8"
+            sleep 1
+            adb shell input keyevent 4
+            sleep 2
+            python3 "$GITHUB_WORKSPACE/scripts/emulator_tap_text.py" "Build"
+            sleep 2
+            python3 "$GITHUB_WORKSPACE/scripts/emulator_tap_text.py" "Debug"
+            sleep 2
+            python3 "$GITHUB_WORKSPACE/scripts/emulator_wait_text.py" "Build succeeded" 180
+            adb exec-out screencap -p > "$GITHUB_WORKSPACE/screenshots/05c-build-d8.png"
+            python3 "$GITHUB_WORKSPACE/scripts/emulator_tap_text.py" "Close" || true
+            sleep 2
+
             # Tap a source line and type a marker to check cursor/text alignment.
             adb shell input tap 420 500
             sleep 1
