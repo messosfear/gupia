@@ -112,10 +112,10 @@ jobs:
             # Return to the editor and build the generated project with R8 shrinking.
             adb shell input keyevent 4 || true
             sleep 2
+            python3 "$GITHUB_WORKSPACE/scripts/emulator_tap_text.py" "Save" || true
+            sleep 3
             python3 "$GITHUB_WORKSPACE/scripts/emulator_tap_text.py" "MyApp" || true
             sleep 4
-            python3 "$GITHUB_WORKSPACE/scripts/emulator_tap_text.py" "Save" || true
-            sleep 2
             python3 "$GITHUB_WORKSPACE/scripts/emulator_tap_text.py" "Build"
             sleep 2
             python3 "$GITHUB_WORKSPACE/scripts/emulator_tap_text.py" "Debug"
