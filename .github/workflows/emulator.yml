@@ -142,6 +142,23 @@ jobs:
             python3 "$GITHUB_WORKSPACE/scripts/emulator_tap_text.py" "Close" || true
             sleep 2
 
+            # Introduce a compile error and verify the parsed Problems list.
+            adb shell "echo 'this is not java' >> /storage/emulated/0/Documents/GupiaProjects/MyApp/app/src/main/java/com/example/myapp/MainActivity.java"
+            python3 "$GITHUB_WORKSPACE/scripts/emulator_tap_text.py" "Build"
+            sleep 2
+            python3 "$GITHUB_WORKSPACE/scripts/emulator_tap_text.py" "Debug"
+            sleep 2
+            python3 "$GITHUB_WORKSPACE/scripts/emulator_wait_text.py" "Build failed" 180
+            adb exec-out screencap -p > "$GITHUB_WORKSPACE/screenshots/11-build-error.png"
+            python3 "$GITHUB_WORKSPACE/scripts/emulator_tap_text.py" "OK" || true
+            sleep 1
+            adb exec-out screencap -p > "$GITHUB_WORKSPACE/screenshots/12-build-problems.png"
+            adb shell input tap 540 1650
+            sleep 1
+            adb exec-out screencap -p > "$GITHUB_WORKSPACE/screenshots/13-issue-actions.png"
+            adb shell input keyevent 4 || true
+            sleep 1
+
             # Tap a source line and type a marker to check cursor/text alignment.
             adb shell input tap 420 500
             sleep 1
