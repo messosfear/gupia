@@ -68,8 +68,7 @@ public final class CodeEditorView extends CodeEditor {
         setHighlightCurrentLine(true);
         setHighlightBracketPair(true);
         setUndoEnabled(true);
-        setColorScheme(buildColorScheme());
-        setBackgroundColor(color(R.color.gupia_bg));
+        refreshColorScheme();
 
         subscribeEvent(ContentChangeEvent.class, (event, unsubscribe) -> {
             if (!loading && event.getAction() != ContentChangeEvent.ACTION_SET_NEW_TEXT) {
@@ -81,28 +80,56 @@ public final class CodeEditorView extends CodeEditor {
     }
 
     private EditorColorScheme buildColorScheme() {
+        EditorTheme theme = EditorThemeStore.active(getContext());
         EditorColorScheme scheme = new EditorColorScheme();
-        scheme.setColor(EditorColorScheme.WHOLE_BACKGROUND, color(R.color.gupia_bg));
-        scheme.setColor(EditorColorScheme.TEXT_NORMAL, color(R.color.gupia_text));
-        scheme.setColor(EditorColorScheme.LINE_NUMBER_BACKGROUND, color(R.color.gupia_gutter));
-        scheme.setColor(EditorColorScheme.LINE_NUMBER, color(R.color.gupia_text_dim));
-        scheme.setColor(EditorColorScheme.LINE_NUMBER_CURRENT, color(R.color.gupia_accent));
-        scheme.setColor(EditorColorScheme.LINE_DIVIDER, color(R.color.gupia_surface_high));
-        scheme.setColor(EditorColorScheme.CURRENT_LINE, color(R.color.gupia_line_highlight));
-        scheme.setColor(EditorColorScheme.SELECTED_TEXT_BACKGROUND, color(R.color.gupia_selection));
-        scheme.setColor(EditorColorScheme.KEYWORD, color(R.color.gupia_red));
-        scheme.setColor(EditorColorScheme.COMMENT, color(R.color.gupia_text_dim));
-        scheme.setColor(EditorColorScheme.LITERAL, color(R.color.gupia_amber));
-        scheme.setColor(EditorColorScheme.OPERATOR, color(R.color.gupia_text));
-        scheme.setColor(EditorColorScheme.ANNOTATION, color(R.color.gupia_purple));
-        scheme.setColor(EditorColorScheme.FUNCTION_NAME, color(R.color.gupia_blue));
-        scheme.setColor(EditorColorScheme.IDENTIFIER_NAME, color(R.color.gupia_text));
-        scheme.setColor(EditorColorScheme.IDENTIFIER_VAR, color(R.color.gupia_text));
-        scheme.setColor(EditorColorScheme.COMPLETION_WND_BACKGROUND, color(R.color.gupia_surface));
-        scheme.setColor(EditorColorScheme.COMPLETION_WND_TEXT_PRIMARY, color(R.color.gupia_text));
-        scheme.setColor(EditorColorScheme.COMPLETION_WND_TEXT_SECONDARY, color(R.color.gupia_text_dim));
-        scheme.setColor(EditorColorScheme.COMPLETION_WND_ITEM_CURRENT, color(R.color.gupia_surface_high));
+        scheme.setColor(EditorColorScheme.WHOLE_BACKGROUND,
+                theme.color(EditorTheme.BACKGROUND, color(R.color.gupia_bg)));
+        scheme.setColor(EditorColorScheme.TEXT_NORMAL,
+                theme.color(EditorTheme.TEXT, color(R.color.gupia_text)));
+        scheme.setColor(EditorColorScheme.LINE_NUMBER_BACKGROUND,
+                theme.color(EditorTheme.GUTTER_BACKGROUND, color(R.color.gupia_gutter)));
+        scheme.setColor(EditorColorScheme.LINE_NUMBER,
+                theme.color(EditorTheme.LINE_NUMBER, color(R.color.gupia_text_dim)));
+        scheme.setColor(EditorColorScheme.LINE_NUMBER_CURRENT,
+                theme.color(EditorTheme.LINE_NUMBER_CURRENT, color(R.color.gupia_accent)));
+        scheme.setColor(EditorColorScheme.LINE_DIVIDER,
+                theme.color(EditorTheme.LINE_DIVIDER, color(R.color.gupia_surface_high)));
+        scheme.setColor(EditorColorScheme.CURRENT_LINE,
+                theme.color(EditorTheme.CURRENT_LINE, color(R.color.gupia_line_highlight)));
+        scheme.setColor(EditorColorScheme.SELECTED_TEXT_BACKGROUND,
+                theme.color(EditorTheme.SELECTION, color(R.color.gupia_selection)));
+        scheme.setColor(EditorColorScheme.KEYWORD,
+                theme.color(EditorTheme.KEYWORD, color(R.color.gupia_red)));
+        scheme.setColor(EditorColorScheme.COMMENT,
+                theme.color(EditorTheme.COMMENT, color(R.color.gupia_text_dim)));
+        scheme.setColor(EditorColorScheme.LITERAL,
+                theme.color(EditorTheme.LITERAL, color(R.color.gupia_amber)));
+        scheme.setColor(EditorColorScheme.OPERATOR,
+                theme.color(EditorTheme.OPERATOR, color(R.color.gupia_text)));
+        scheme.setColor(EditorColorScheme.ANNOTATION,
+                theme.color(EditorTheme.ANNOTATION, color(R.color.gupia_purple)));
+        scheme.setColor(EditorColorScheme.FUNCTION_NAME,
+                theme.color(EditorTheme.FUNCTION, color(R.color.gupia_blue)));
+        scheme.setColor(EditorColorScheme.IDENTIFIER_NAME,
+                theme.color(EditorTheme.IDENTIFIER, color(R.color.gupia_text)));
+        scheme.setColor(EditorColorScheme.IDENTIFIER_VAR,
+                theme.color(EditorTheme.VARIABLE, color(R.color.gupia_text)));
+        scheme.setColor(EditorColorScheme.COMPLETION_WND_BACKGROUND,
+                theme.color(EditorTheme.COMPLETION_BACKGROUND, color(R.color.gupia_surface)));
+        scheme.setColor(EditorColorScheme.COMPLETION_WND_TEXT_PRIMARY,
+                theme.color(EditorTheme.COMPLETION_TEXT, color(R.color.gupia_text)));
+        scheme.setColor(EditorColorScheme.COMPLETION_WND_TEXT_SECONDARY,
+                theme.color(EditorTheme.COMPLETION_TEXT_SECONDARY,
+                        color(R.color.gupia_text_dim)));
+        scheme.setColor(EditorColorScheme.COMPLETION_WND_ITEM_CURRENT,
+                theme.color(EditorTheme.COMPLETION_CURRENT, color(R.color.gupia_surface_high)));
         return scheme;
+    }
+
+    public void refreshColorScheme() {
+        setColorScheme(buildColorScheme());
+        setBackgroundColor(EditorThemeStore.active(getContext())
+                .color(EditorTheme.BACKGROUND, color(R.color.gupia_bg)));
     }
 
     private int color(int id) {

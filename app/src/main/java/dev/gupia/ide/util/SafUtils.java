@@ -96,6 +96,15 @@ public final class SafUtils {
         return null;
     }
 
+    public static void writeUri(Context context, Uri uri, String text) throws IOException {
+        try (OutputStream out = context.getContentResolver().openOutputStream(uri, "wt")) {
+            if (out == null) {
+                throw new IOException("Cannot write the selected file");
+            }
+            out.write((text == null ? "" : text).getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        }
+    }
+
     public static void copyUri(Context context, Uri uri, File destination) throws IOException {
         File parent = destination.getParentFile();
         if (parent != null && !parent.exists() && !parent.mkdirs()) {

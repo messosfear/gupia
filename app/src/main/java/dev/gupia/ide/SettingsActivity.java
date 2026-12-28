@@ -28,7 +28,10 @@ import com.google.android.material.materialswitch.MaterialSwitch;
 import com.google.android.material.textfield.TextInputEditText;
 
 import java.io.File;
+import java.util.List;
 
+import dev.gupia.ide.editor.EditorTheme;
+import dev.gupia.ide.editor.EditorThemeStore;
 import dev.gupia.ide.toolchain.AndroidToolchain;
 import dev.gupia.ide.toolchain.Dexer;
 import dev.gupia.ide.toolchain.KeyStoreManager;
@@ -52,12 +55,14 @@ public class SettingsActivity extends AppCompatActivity {
     private View dexerGroup;
     private Spinner dexerMode;
     private Spinner javaLevel;
+    private Spinner colorScheme;
     private TextInputEditText ecjFlags;
     private TextInputEditText storePassword;
     private TextInputEditText keyAlias;
     private TextInputEditText keyPassword;
     private File pendingKeystore;
     private AlertDialog progressDialog;
+    private boolean updatingColorScheme;
 
     private final ActivityResultLauncher<Uri> workspacePicker = registerForActivityResult(
             new ActivityResultContracts.OpenDocumentTree(), uri -> {
@@ -137,6 +142,7 @@ public class SettingsActivity extends AppCompatActivity {
         dexerGroup = findViewById(R.id.dexer_group);
         dexerMode = findViewById(R.id.dexer_mode);
         javaLevel = findViewById(R.id.java_level);
+        colorScheme = findViewById(R.id.color_scheme);
         ecjFlags = findViewById(R.id.ecj_flags);
         storePassword = findViewById(R.id.store_password);
         keyAlias = findViewById(R.id.key_alias);
@@ -163,6 +169,8 @@ public class SettingsActivity extends AppCompatActivity {
         findViewById(R.id.save_signing).setOnClickListener(v -> saveSigning());
         findViewById(R.id.manage_plugins).setOnClickListener(v ->
                 startActivity(new Intent(this, PluginsActivity.class)));
+        findViewById(R.id.manage_color_schemes).setOnClickListener(v ->
+                startActivity(new Intent(this, ColorSchemeActivity.class)));
 
         ArrayAdapter<String> dexers = new ArrayAdapter<>(this,
                 android.R.layout.simple_spinner_dropdown_item,
@@ -185,6 +193,24 @@ public class SettingsActivity extends AppCompatActivity {
                 android.R.layout.simple_spinner_dropdown_item,
                 new String[]{"Java 7 (bundled ECJ limit)"});
         javaLevel.setAdapter(levels);
+        colorScheme.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener() {
+            @Override
+            public void onItemSelected(android.widget.AdapterView<?> parent, View view,
+                                       int position, long id) {
+                if (updatingColorScheme) {
+                    return;
+                }
+                List<EditorTheme> themes = EditorThemeStore.all(SettingsActivity.this);
+                if (position >= 0 && position < themes.size()) {
+                    Prefs.setColorScheme(SettingsActivity.this, themes.get(position).name);
+                }
+            }
+
+            @Override
+            public void onNothingSelected(android.widget.AdapterView<?> parent) {
+            }
+        });
+
         javaLevel.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener() {
             @Override
             public void onItemSelected(android.widget.AdapterView<?> parent, View view,
@@ -276,10 +302,30 @@ public class SettingsActivity extends AppCompatActivity {
         dexerMode.setSelection(Prefs.dexer(this).ordinal());
         updateDexerVisibility();
         javaLevel.setSelection(Prefs.javaLevel(this) >= 8 ? 1 : 0);
+        updateColorSchemeSpinner();
         ecjFlags.setText(Prefs.ecjFlags(this));
         keyAlias.setText(Prefs.keyAlias(this));
         pluginStatus.setText(((GupiaApp) getApplication()).plugins().plugins().size()
                 + " plugin(s) installed. Manage built-in and external plugins.");
+    }
+
+    private void updateColorSchemeSpinner() {
+        updatingColorScheme = true;
+        List<EditorTheme> themes = EditorThemeStore.all(this);
+        String[] names = new String[themes.size()];
+        int selected = 0;
+        String active = Prefs.colorScheme(this);
+        for (int i = 0; i < themes.size(); i++) {
+            names[i] = themes.get(i).name;
+            if (themes.get(i).name.equals(active)) {
+                selected = i;
+            }
+        }
+        ArrayAdapter<String> adapter = new ArrayAdapter<>(this,
+                android.R.layout.simple_spinner_dropdown_item, names);
+        colorScheme.setAdapter(adapter);
+        colorScheme.setSelection(selected, false);
+        updatingColorScheme = false;
     }
 
     private void updateDexerVisibility() {

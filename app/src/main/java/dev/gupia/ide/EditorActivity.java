@@ -54,7 +54,9 @@ import java.util.Map;
 
 import dev.gupia.ide.build.BuildCancelledException;
 import dev.gupia.ide.build.BuildEngine;
+import dev.gupia.ide.build.BuildIssue;
 import dev.gupia.ide.build.BuildListener;
+import dev.gupia.ide.build.BuildLogParser;
 import dev.gupia.ide.editor.CodeEditorView;
 import dev.gupia.ide.lang.JavaLanguageServer;
 import dev.gupia.ide.plugin.PluginCommand;
@@ -65,6 +67,7 @@ import dev.gupia.ide.project.ProjectLoader;
 import dev.gupia.ide.toolchain.AndroidToolchain;
 import dev.gupia.ide.toolchain.KeyStoreManager;
 import dev.gupia.ide.toolchain.SigningConfig;
+import dev.gupia.ide.ui.BuildIssueAdapter;
 import dev.gupia.ide.ui.FileTreeAdapter;
 import dev.gupia.ide.util.FileUtils;
 import dev.gupia.ide.util.Prefs;
@@ -91,6 +94,13 @@ public class EditorActivity extends AppCompatActivity {
     private LinearLayout consolePanel;
     private TextView consoleText;
     private ScrollView consoleScroll;
+    private View consoleProblemsContainer;
+    private TextView consoleProblemsEmpty;
+    private RecyclerView consoleProblemsList;
+    private Button consoleOutput;
+    private Button consoleProblems;
+    private BuildIssueAdapter issueAdapter;
+    private final BuildLogParser buildLogParser = new BuildLogParser();
     private ProgressBar buildProgress;
     private TextView statusFile;
     private TextView statusPosition;
@@ -139,6 +149,11 @@ public class EditorActivity extends AppCompatActivity {
         consolePanel = findViewById(R.id.console_panel);
         consoleText = findViewById(R.id.console_text);
         consoleScroll = findViewById(R.id.console_scroll);
+        consoleProblemsContainer = findViewById(R.id.console_problems_container);
+        consoleProblemsEmpty = findViewById(R.id.console_problems_empty);
+        consoleProblemsList = findViewById(R.id.console_problems_list);
+        consoleOutput = findViewById(R.id.console_output);
+        consoleProblems = findViewById(R.id.console_problems);
         buildProgress = findViewById(R.id.build_progress);
         statusFile = findViewById(R.id.status_file);
         statusPosition = findViewById(R.id.status_position);
@@ -180,6 +195,11 @@ public class EditorActivity extends AppCompatActivity {
         buildCancel = findViewById(R.id.console_cancel);
         buildCancel.setOnClickListener(v -> cancelBuild());
         findViewById(R.id.console_copy).setOnClickListener(v -> copyBuildLog());
+        issueAdapter = new BuildIssueAdapter(this::showIssueActions);
+        consoleProblemsList.setLayoutManager(new LinearLayoutManager(this));
+        consoleProblemsList.setAdapter(issueAdapter);
+        consoleOutput.setOnClickListener(v -> showConsoleOutput());
+        consoleProblems.setOnClickListener(v -> showConsoleProblems());
         findViewById(R.id.find_close).setOnClickListener(v -> hideFindBar());
         findViewById(R.id.find_next).setOnClickListener(v ->
                 editor.findNext(findInput.getText().toString(), false));
@@ -307,6 +327,9 @@ public class EditorActivity extends AppCompatActivity {
     protected void onResume() {
         super.onResume();
         refreshPluginCommands();
+        for (Tab tab : tabs.values()) {
+            tab.view.refreshColorScheme();
+        }
     }
 
     private void refreshPluginCommands() {
@@ -618,9 +641,26 @@ public class EditorActivity extends AppCompatActivity {
         consolePanel.setVisibility(View.VISIBLE);
         LinearLayout.LayoutParams params = (LinearLayout.LayoutParams)
                 consolePanel.getLayoutParams();
-        params.height = dp(230);
+        params.height = dp(270);
         consolePanel.setLayoutParams(params);
+        showConsoleOutput();
         updateBuildControls();
+    }
+
+    private void showConsoleOutput() {
+        consoleScroll.setVisibility(View.VISIBLE);
+        consoleProblemsContainer.setVisibility(View.GONE);
+        consoleOutput.setTextColor(ContextCompat.getColor(this, R.color.gupia_accent));
+        consoleProblems.setTextColor(ContextCompat.getColor(this, R.color.gupia_text_dim));
+    }
+
+    private void showConsoleProblems() {
+        consoleScroll.setVisibility(View.GONE);
+        consoleProblemsContainer.setVisibility(View.VISIBLE);
+        consoleProblemsEmpty.setVisibility(issueAdapter.size() == 0 ? View.VISIBLE : View.GONE);
+        consoleProblemsList.setVisibility(issueAdapter.size() == 0 ? View.GONE : View.VISIBLE);
+        consoleOutput.setTextColor(ContextCompat.getColor(this, R.color.gupia_text_dim));
+        consoleProblems.setTextColor(ContextCompat.getColor(this, R.color.gupia_accent));
     }
 
     private void hideConsole() {
@@ -653,6 +693,27 @@ public class EditorActivity extends AppCompatActivity {
         if (consoleBuffer.length() > 200000) {
             consoleBuffer.delete(0, 50000);
         }
+        for (BuildIssue issue : buildLogParser.accept(line)) {
+            addBuildIssue(issue);
+        }
+    }
+
+    private void addBuildIssue(BuildIssue issue) {
+        issueAdapter.add(issue);
+        updateProblemCount();
+    }
+
+    private void finishBuildIssues() {
+        for (BuildIssue issue : buildLogParser.finish()) {
+            addBuildIssue(issue);
+        }
+    }
+
+    private void updateProblemCount() {
+        consoleProblems.setText("Problems (" + issueAdapter.size() + ")");
+        if (consoleProblemsContainer.getVisibility() == View.VISIBLE) {
+            showConsoleProblems();
+        }
     }
 
     private void refreshConsole() {
@@ -668,6 +729,10 @@ public class EditorActivity extends AppCompatActivity {
         handler.removeCallbacks(consoleFlushRunnable);
         consoleBuffer.clear();
         consoleText.setText("");
+        buildLogParser.reset();
+        issueAdapter.setIssues(null);
+        updateProblemCount();
+        showConsoleOutput();
     }
 
     /**
@@ -878,6 +943,7 @@ public class EditorActivity extends AppCompatActivity {
     }
 
     private void completeBuild() {
+        finishBuildIssues();
         building = false;
         activeBuild = null;
         cancelRequested = false;
@@ -919,12 +985,50 @@ public class EditorActivity extends AppCompatActivity {
             message = error.getClass().getSimpleName();
         }
         appendConsole("FAILED: " + message);
+        if (issueAdapter.size() > 0) {
+            showConsoleProblems();
+        }
         new MaterialAlertDialogBuilder(this)
                 .setTitle(R.string.build_failed)
                 .setMessage(message)
                 .setNeutralButton(R.string.copy_log, (dialog, which) -> copyBuildLog())
                 .setPositiveButton(R.string.ok, null)
                 .show();
+    }
+
+    private void showIssueActions(BuildIssue issue) {
+        File file = issue.resolveFile(root);
+        String copyText = issue.raw.isEmpty() ? issue.displayMessage() : issue.raw;
+        MaterialAlertDialogBuilder builder = new MaterialAlertDialogBuilder(this)
+                .setTitle(issue.severity == BuildIssue.Severity.ERROR
+                        ? "Build error" : "Build warning")
+                .setMessage(copyText)
+                .setPositiveButton("Copy error", (dialog, which) ->
+                        copyToClipboard("Build error", copyText));
+        if (file != null && file.isFile()) {
+            builder.setNeutralButton("Open file", (dialog, which) -> {
+                openFile(file);
+                if (editor != null && issue.line > 0) {
+                    editor.gotoLine(issue.line);
+                }
+            });
+        }
+        if (issue.filePath != null) {
+            String path = file == null ? issue.filePath : file.getAbsolutePath();
+            builder.setNegativeButton("Copy path", (dialog, which) ->
+                    copyToClipboard("File path", path));
+        }
+        builder.show();
+    }
+
+    private void copyToClipboard(String label, String text) {
+        ClipboardManager clipboard = (ClipboardManager) getSystemService(
+                Context.CLIPBOARD_SERVICE);
+        if (clipboard == null) {
+            return;
+        }
+        clipboard.setPrimaryClip(ClipData.newPlainText(label, text));
+        UiUtils.toast(this, "Copied");
     }
 
     private void copyBuildLog() {

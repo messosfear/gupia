@@ -48,6 +48,17 @@
             android:label="@string/settings" />
 
         <activity
+            android:name=".ColorSchemeActivity"
+            android:exported="false"
+            android:label="Color schemes" />
+
+        <activity
+            android:name=".ColorSchemeEditActivity"
+            android:exported="false"
+            android:label="Edit color scheme"
+            android:windowSoftInputMode="adjustResize" />
+
+        <activity
             android:name=".PluginsActivity"
             android:exported="false"
             android:label="@string/plugins" />

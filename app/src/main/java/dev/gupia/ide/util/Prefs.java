@@ -26,6 +26,8 @@ public final class Prefs {
     private static final String KEY_SHRINK = "shrink";
     private static final String KEY_DEXER = "dexer";
     private static final String KEY_ECJ_FLAGS = "ecj_flags";
+    private static final String KEY_COLOR_SCHEME = "color_scheme";
+    private static final String KEY_CUSTOM_COLOR_SCHEMES = "custom_color_schemes";
 
     private Prefs() {
     }
@@ -119,6 +121,24 @@ public final class Prefs {
 
     public static void setDexer(Context context, Dexer dexer) {
         get(context).edit().putString(KEY_DEXER, dexer.name()).apply();
+    }
+
+    public static String colorScheme(Context context) {
+        return get(context).getString(KEY_COLOR_SCHEME, "");
+    }
+
+    public static void setColorScheme(Context context, String name) {
+        get(context).edit().putString(KEY_COLOR_SCHEME,
+                name == null ? "" : name).apply();
+    }
+
+    public static String customColorSchemes(Context context) {
+        return get(context).getString(KEY_CUSTOM_COLOR_SCHEMES, "[]");
+    }
+
+    public static void setCustomColorSchemes(Context context, String json) {
+        get(context).edit().putString(KEY_CUSTOM_COLOR_SCHEMES,
+                json == null ? "[]" : json).apply();
     }
 
     public static String ecjFlags(Context context) {

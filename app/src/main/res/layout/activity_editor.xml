@@ -207,6 +207,34 @@
                     android:src="@drawable/ic_chevron_down" />
             </LinearLayout>
 
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="34dp"
+                android:background="@color/gupia_surface"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingStart="8dp"
+                android:paddingEnd="8dp">
+
+                <Button
+                    android:id="@+id/console_output"
+                    style="@style/Widget.Material3.Button.TextButton"
+                    android:layout_width="wrap_content"
+                    android:layout_height="34dp"
+                    android:minWidth="0dp"
+                    android:text="Output"
+                    android:textSize="11sp" />
+
+                <Button
+                    android:id="@+id/console_problems"
+                    style="@style/Widget.Material3.Button.TextButton"
+                    android:layout_width="wrap_content"
+                    android:layout_height="34dp"
+                    android:minWidth="0dp"
+                    android:text="Problems (0)"
+                    android:textSize="11sp" />
+            </LinearLayout>
+
             <ProgressBar
                 android:id="@+id/build_progress"
                 style="?android:attr/progressBarStyleHorizontal"
@@ -215,22 +243,52 @@
                 android:max="100"
                 android:progressTint="@color/gupia_accent" />
 
-            <ScrollView
-                android:id="@+id/console_scroll"
+            <FrameLayout
                 android:layout_width="match_parent"
                 android:layout_height="0dp"
-                android:layout_weight="1"
-                android:padding="8dp">
+                android:layout_weight="1">
 
-                <TextView
-                    android:id="@+id/console_text"
+                <ScrollView
+                    android:id="@+id/console_scroll"
                     android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:fontFamily="monospace"
-                    android:textColor="@color/gupia_text"
-                    android:textIsSelectable="true"
-                    android:textSize="11sp" />
-            </ScrollView>
+                    android:layout_height="match_parent"
+                    android:padding="8dp">
+
+                    <TextView
+                        android:id="@+id/console_text"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:fontFamily="monospace"
+                        android:textColor="@color/gupia_text"
+                        android:textIsSelectable="true"
+                        android:textSize="11sp" />
+                </ScrollView>
+
+                <LinearLayout
+                    android:id="@+id/console_problems_container"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:orientation="vertical"
+                    android:visibility="gone">
+
+                    <TextView
+                        android:id="@+id/console_problems_empty"
+                        android:layout_width="match_parent"
+                        android:layout_height="match_parent"
+                        android:gravity="center"
+                        android:text="No warnings or errors"
+                        android:textColor="@color/gupia_text_dim"
+                        android:textSize="12sp" />
+
+                    <androidx.recyclerview.widget.RecyclerView
+                        android:id="@+id/console_problems_list"
+                        android:layout_width="match_parent"
+                        android:layout_height="match_parent"
+                        android:clipToPadding="false"
+                        android:padding="6dp"
+                        android:visibility="gone" />
+                </LinearLayout>
+            </FrameLayout>
         </LinearLayout>
 
         <LinearLayout
