@@ -98,9 +98,18 @@ jobs:
             sleep 1
             python3 "$GITHUB_WORKSPACE/scripts/emulator_tap_text.py" "Settings"
             sleep 2
-            adb shell input swipe 540 1800 540 600 600
+            adb exec-out screencap -p > "$GITHUB_WORKSPACE/screenshots/08-settings.png"
+            python3 "$GITHUB_WORKSPACE/scripts/emulator_scroll_to_text.py" "Create or edit color schemes" --tap
             sleep 2
-            python3 "$GITHUB_WORKSPACE/scripts/emulator_tap_text.py" "Shrink code with R8"
+            adb exec-out screencap -p > "$GITHUB_WORKSPACE/screenshots/09-color-schemes.png"
+            python3 "$GITHUB_WORKSPACE/scripts/emulator_tap_text.py" "Duplicate"
+            sleep 2
+            adb exec-out screencap -p > "$GITHUB_WORKSPACE/screenshots/10-color-scheme-edit.png"
+            python3 "$GITHUB_WORKSPACE/scripts/emulator_tap_text.py" "Save"
+            sleep 2
+            adb shell input keyevent 4
+            sleep 2
+            python3 "$GITHUB_WORKSPACE/scripts/emulator_scroll_to_text.py" "Shrink code with R8" --tap
             sleep 1
             adb shell input keyevent 4
             sleep 2
@@ -118,9 +127,7 @@ jobs:
             sleep 1
             python3 "$GITHUB_WORKSPACE/scripts/emulator_tap_text.py" "Settings"
             sleep 2
-            adb shell input swipe 540 1800 540 600 600
-            sleep 2
-            python3 "$GITHUB_WORKSPACE/scripts/emulator_tap_text.py" "dx"
+            python3 "$GITHUB_WORKSPACE/scripts/emulator_scroll_to_text.py" "dx" --tap
             sleep 1
             python3 "$GITHUB_WORKSPACE/scripts/emulator_tap_text.py" "D8"
             sleep 1
