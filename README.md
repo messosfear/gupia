@@ -64,12 +64,19 @@ Gradle / Eclipse project
   - XML, Gradle and properties highlighting use small Sora language adapters.
   - Kotlin highlighting and completion through the built-in Kotlin plugin.
   - Tabs, go-to-line and the IDE's find/replace bar.
+  - Editor color schemes. Built-in Gupia Dark can be duplicated, and custom
+    schemes can be created, edited, exported as JSON, and selected in
+    Settings. The color picker edits background, text, gutter, current-line,
+    selection, syntax and completion colors.
   - Plugin API for external language and command plugins, with a Plugins screen
     for enabling, disabling and installing plugin folders.
   - Built-in shell plugin for running `/system/bin/sh` commands in the project
     directory.
 - **Build and install**
-  - Build console with per-step progress.
+  - Build console with per-step progress. Output and Problems tabs separate the
+    raw log from parsed warnings and errors. Each problem can be tapped to copy
+    the error, copy its file path, or open the affected file at the reported
+    line.
   - Code shrinking with R8, enabled by default and switchable in Settings.
   - Dexer choice for unshrunk builds: Auto, D8, or dx. The default is dx.
   - Custom ECJ flags, configured in Settings and appended to the compiler

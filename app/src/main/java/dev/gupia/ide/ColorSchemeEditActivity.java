@@ -36,7 +36,6 @@ public class ColorSchemeEditActivity extends AppCompatActivity {
     private TextInputEditText nameInput;
     private LinearLayout colorsContainer;
     private final Map<String, EditText> inputs = new LinkedHashMap<>();
-    private final Map<String, View> swatches = new LinkedHashMap<>();
     private EditorTheme theme;
     private String originalName;
     private EditorTheme pendingExport;
@@ -92,7 +91,6 @@ public class ColorSchemeEditActivity extends AppCompatActivity {
     private void buildRows() {
         colorsContainer.removeAllViews();
         inputs.clear();
-        swatches.clear();
         for (String key : EditorTheme.KEYS) {
             colorsContainer.addView(row(key));
         }
@@ -116,7 +114,6 @@ public class ColorSchemeEditActivity extends AppCompatActivity {
         LinearLayout.LayoutParams swatchParams = new LinearLayout.LayoutParams(size, size);
         swatchParams.setMargins(dp(8), 0, dp(8), 0);
         row.addView(swatch, swatchParams);
-        swatches.put(key, swatch);
 
         EditText input = new EditText(this);
         input.setSingleLine(true);
