@@ -42,6 +42,15 @@ public class SyntaxHighlighterTest {
         return false;
     }
 
+    private static boolean hasText(List<Token> tokens, String source, String text, TokenType type) {
+        for (Token token : tokens) {
+            if (token.type == type && source.substring(token.start, token.end).equals(text)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     @Test
     public void highlightsXmlTagsAndAttributes() {
         String text = "<TextView android:text=\"Hello\" />";
@@ -49,6 +58,8 @@ public class SyntaxHighlighterTest {
         assertTrue(hasToken(tokens, TokenType.TAG));
         assertTrue(hasToken(tokens, TokenType.ATTRIBUTE));
         assertTrue(hasToken(tokens, TokenType.STRING));
+        assertTrue(hasText(tokens, text, "TextView", TokenType.TAG));
+        assertTrue(hasText(tokens, text, "android:text", TokenType.ATTRIBUTE));
     }
 
     @Test

@@ -67,7 +67,8 @@ Gradle / Eclipse project
   - Editor color schemes. Built-in Gupia Dark can be duplicated, and custom
     schemes can be created, edited, exported as JSON, and selected in
     Settings. The color picker edits background, text, gutter, current-line,
-    selection, syntax and completion colors.
+    selection, syntax, XML tag/attribute and completion colors. The same active
+    scheme is used for Java, XML, Gradle and properties files.
   - Plugin API for external language and command plugins, with a Plugins screen
     for enabling, disabling and installing plugin folders.
   - Built-in shell plugin for running `/system/bin/sh` commands in the project

@@ -18,6 +18,8 @@ public final class EditorTheme {
     public static final String COMMENT = "comment";
     public static final String LITERAL = "literal";
     public static final String OPERATOR = "operator";
+    public static final String XML_TAG = "xml_tag";
+    public static final String XML_ATTRIBUTE = "xml_attribute";
     public static final String ANNOTATION = "annotation";
     public static final String FUNCTION = "function";
     public static final String IDENTIFIER = "identifier";
@@ -30,7 +32,8 @@ public final class EditorTheme {
     public static final String[] KEYS = {
             BACKGROUND, TEXT, GUTTER_BACKGROUND, LINE_NUMBER, LINE_NUMBER_CURRENT,
             LINE_DIVIDER, CURRENT_LINE, SELECTION, KEYWORD, COMMENT, LITERAL, OPERATOR,
-            ANNOTATION, FUNCTION, IDENTIFIER, VARIABLE, COMPLETION_BACKGROUND,
+            XML_TAG, XML_ATTRIBUTE, ANNOTATION, FUNCTION, IDENTIFIER, VARIABLE,
+            COMPLETION_BACKGROUND,
             COMPLETION_TEXT, COMPLETION_TEXT_SECONDARY, COMPLETION_CURRENT
     };
 
@@ -78,6 +81,8 @@ public final class EditorTheme {
             case COMMENT: return "Comment";
             case LITERAL: return "Literal";
             case OPERATOR: return "Operator";
+            case XML_TAG: return "XML tag";
+            case XML_ATTRIBUTE: return "XML attribute";
             case ANNOTATION: return "Annotation";
             case FUNCTION: return "Function name";
             case IDENTIFIER: return "Identifier";

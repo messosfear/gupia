@@ -106,6 +106,12 @@ public final class CodeEditorView extends CodeEditor {
                 theme.color(EditorTheme.LITERAL, color(R.color.gupia_amber)));
         scheme.setColor(EditorColorScheme.OPERATOR,
                 theme.color(EditorTheme.OPERATOR, color(R.color.gupia_text)));
+        scheme.setColor(EditorColorScheme.HTML_TAG,
+                theme.color(EditorTheme.XML_TAG, color(R.color.gupia_red)));
+        scheme.setColor(EditorColorScheme.ATTRIBUTE_NAME,
+                theme.color(EditorTheme.XML_ATTRIBUTE, color(R.color.gupia_amber)));
+        scheme.setColor(EditorColorScheme.ATTRIBUTE_VALUE,
+                theme.color(EditorTheme.LITERAL, color(R.color.gupia_amber)));
         scheme.setColor(EditorColorScheme.ANNOTATION,
                 theme.color(EditorTheme.ANNOTATION, color(R.color.gupia_purple)));
         scheme.setColor(EditorColorScheme.FUNCTION_NAME,

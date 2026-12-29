@@ -40,6 +40,8 @@ public final class EditorThemeStore {
         colors.put(EditorTheme.COMMENT, color(context, R.color.gupia_text_dim));
         colors.put(EditorTheme.LITERAL, color(context, R.color.gupia_amber));
         colors.put(EditorTheme.OPERATOR, color(context, R.color.gupia_text));
+        colors.put(EditorTheme.XML_TAG, color(context, R.color.gupia_red));
+        colors.put(EditorTheme.XML_ATTRIBUTE, color(context, R.color.gupia_amber));
         colors.put(EditorTheme.ANNOTATION, color(context, R.color.gupia_purple));
         colors.put(EditorTheme.FUNCTION, color(context, R.color.gupia_blue));
         colors.put(EditorTheme.IDENTIFIER, color(context, R.color.gupia_text));
